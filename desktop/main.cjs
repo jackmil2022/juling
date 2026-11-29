@@ -37,6 +37,28 @@ function launch(command, args, options = {}) {
   return child;
 }
 
+function waitForVite(child) {
+  const lines = createInterface({ input: child.stdout });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error('Vite 启动超时。请查看 projects/runtime/desktop.log。')), 60000);
+    function finish(error, url) {
+      clearTimeout(timer);
+      lines.close();
+      child.removeListener('error', onError);
+      child.removeListener('exit', onExit);
+      error ? reject(error) : resolve(url);
+    }
+    const onError = error => finish(error);
+    const onExit = (code, signal) => finish(new Error(`Vite 启动失败（${code ?? signal}）。请查看 projects/runtime/desktop.log。`));
+    child.once('error', onError);
+    child.once('exit', onExit);
+    lines.on('line', line => {
+      const match = /\bLocal:\s+(http:\/\/127\.0\.0\.1:\d+)\/?/.exec(line);
+      if (match) finish(null, match[1]);
+    });
+  });
+}
+
 async function start() {
   const logDir = path.join(root, 'projects', 'runtime');
   mkdirSync(logDir, { recursive: true });
@@ -96,20 +118,23 @@ async function start() {
     if (quitting) return;
     log.write('JULING_DESKTOP_BACKEND ms=' + Math.round(performance.now() - started) + '\n');
   }, fail);
-  const devUrl = dev ? 'http://127.0.0.1:5173' : undefined;
-  const bridge = await startDesktopGateway(dist, ready, devUrl);
+  const bridge = await startDesktopGateway(dist, ready, { devMode: dev });
   if (quitting) return bridge.close();
   gateway = bridge;
   let url = `${gateway.url}/app/projects`;
-  if (devUrl) {
+  if (dev) {
     vite = launch(process.execPath, [path.join(root, 'frontend/node_modules/vite/bin/vite.js'),
-      '--host', '127.0.0.1', '--port', '5173', '--strictPort'], {
+      '--host', '127.0.0.1', '--port', '0'], {
       cwd: path.join(root, 'frontend'),
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JULING_BACKEND_URL: gateway.url },
     });
-    url = `${devUrl}/app/projects`;
+    const viteReady = waitForVite(vite);
     await window.loadFile(path.join(__dirname, 'loading.html'));
-    await waitFor(devUrl, () => quitting);
+    const devOrigin = await viteReady;
+    bridge.setDevOrigin(new URL(devOrigin).origin);
+    url = `${devOrigin}/app/projects`;
+    log.write(`JULING_DESKTOP_VITE_READY ${devOrigin}\n`);
+    await waitFor(devOrigin, () => quitting);
   }
   if (quitting) return;
   const origin = new URL(url).origin;
