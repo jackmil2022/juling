@@ -140,18 +140,34 @@ export function projectNextGuide(
   const planned = (status.content?.episode_count ?? 0) > 0;
   switch (action.type) {
     case "plan_episodes":
+      if (planned) {
+        return {
+          title: t("dashboard:guide_replan_action"),
+          detail: t("dashboard:guide_repartition_detail"),
+          instruction: true,
+          primary: [
+            {
+              kind: "agent",
+              label: t("dashboard:guide_replan_action"),
+              prefill: episodePlanningPrompt(t, "repartition"),
+            },
+          ],
+          alternatives: [
+            {
+              kind: "agent",
+              label: t("dashboard:guide_continue_plan_action"),
+              prefill: episodePlanningPrompt(t, "continue"),
+            },
+            ...alternatives,
+          ],
+          episodeId: null,
+        };
+      }
       return {
-        title: planned ? t("dashboard:guide_plan_continue_title") : t("dashboard:guide_plan_title"),
-        detail: planned ? t("dashboard:guide_plan_continue_detail") : t("dashboard:guide_plan_detail"),
+        title: t("dashboard:guide_plan_title"),
+        detail: t("dashboard:guide_plan_detail"),
         instruction: true,
-        primary: [
-          agent(
-            withEpisodePlanRequirements(
-              t,
-              planned ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan"),
-            ),
-          ),
-        ],
+        primary: [agent(episodePlanningPrompt(t, "plan"))],
         alternatives,
         episodeId: null,
       };
@@ -160,7 +176,7 @@ export function projectNextGuide(
         title: t("dashboard:guide_replan_title"),
         detail: t("dashboard:guide_replan_detail"),
         instruction: false,
-        primary: [agent(t("dashboard:guide_prefill_replan"))],
+        primary: [agent(episodePlanningPrompt(t, "repartition"))],
         alternatives,
         episodeId: null,
       };
@@ -191,9 +207,22 @@ export function withInstruction(t: TFunction, prefill: string, instruction: stri
   return text ? `${prefill}\n${t("dashboard:guide_prefill_instruction", { instruction: text })}` : prefill;
 }
 
-/** 附加源文格式清洗、确认与分集结果回显要求。 */
-export function withEpisodePlanRequirements(t: TFunction, prefill: string): string {
-  return `${prefill}\n\n${t("dashboard:episode_source_cleanup_instructions")}`;
+/** 所有整本与局部分集入口共用的清洗、格式化和规划工作流。 */
+export function episodePlanningPrompt(
+  t: TFunction,
+  intent: "plan" | "continue" | "repartition" | "gap",
+  scope?: string,
+): string {
+  const prompt = t("dashboard:episode_planning_agent_prompt", {
+    intent: t(`dashboard:episode_planning_intent_${intent}`),
+  });
+  const instructions = [
+    prompt,
+    t("dashboard:episode_planning_no_cut_retry"),
+    intent === "repartition" ? t("dashboard:episode_planning_repartition_policy") : "",
+    scope ? `${t("dashboard:episode_planning_gap_scope")}\n\n${scope}` : "",
+  ].filter(Boolean);
+  return instructions.join("\n\n");
 }
 
 /** 集的产物里有比当前内容旧的（参考图或视频）。 */

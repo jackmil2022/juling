@@ -274,6 +274,7 @@ function UnitCard({
   durationEndpointFixed,
   durationProblem,
   split,
+  onRepairWithAgent,
   outOfTier,
   onDurationChange,
   busy,
@@ -297,6 +298,7 @@ function UnitCard({
   durationProblem: { label: string; hint: string } | null;
   /** 声明引用与可用参考图分裂时的服务端结论（缺图 / 未登记引用、桶的改变）；无分裂为 null。 */
   split: ReferenceUnitCapability | null;
+  onRepairWithAgent?: () => void;
   /** unit 当前存盘时长已不在收窄后的档位表内——展示照旧，但阻断确认（父组件按此禁用确认按钮）。 */
   outOfTier: boolean;
   onDurationChange: ((seconds: number) => void) | null;
@@ -364,6 +366,7 @@ function UnitCard({
         <ReferenceSplitAlert
           capability={split}
           className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          onRepairWithAgent={onRepairWithAgent}
         />
       )}
 
@@ -909,6 +912,20 @@ export function ReferenceScriptPlanPreviewPanel({
                   : null
               }
               split={capability != null && capability.problems.length > 0 ? capability : null}
+              onRepairWithAgent={
+                capability != null && capability.problems.length > 0
+                  ? () =>
+                      prefillAssistant(
+                        t("dashboard:reference_script_plan_repair_agent_prefill", {
+                          episode,
+                          position: unit.position,
+                          unit: unit.key,
+                          unavailable: capability.unavailable_references.map((ref) => ref.name).join("、") || "无",
+                          unregistered: capability.unregistered_references.join("、") || "无",
+                        }),
+                      )
+                  : undefined
+              }
               outOfTier={outOfTierUnitKeys.has(unit.key)}
               onDurationChange={readOnly ? null : (seconds) => updateUnit(i, { duration_seconds: seconds })}
               busy={busy}

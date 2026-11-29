@@ -36,8 +36,12 @@ from lib.config.resolver import (
 from lib.db import async_session_factory
 from lib.db.base import DEFAULT_USER_ID
 from lib.db.repositories.task_repo import TaskNotCancellableError
-from lib.episode.episode_ids import describe_episode_for_agent, episode_position
-from lib.episode.episode_ledger import is_derived_episode_name, normalize_source_text
+from lib.episode.episode_ids import describe_episode_for_agent, episode_ids_in_record, episode_position
+from lib.episode.episode_ledger import (
+    is_derived_episode_name,
+    normalize_source_text,
+    parse_positive_episode_num,
+)
 from lib.episode.episode_paths import (
     DRAMA_SCRIPT_PLAN_QUARANTINE_FILENAME,
     NARRATION_SCRIPT_PLAN_QUARANTINE_FILENAME,
@@ -2627,18 +2631,19 @@ class ResetEpisodePlanningRequest(BaseModel):
     episode_id: PositiveEpisode | SkipJsonSchema[None] = Field(
         default=None,
         description=(
-            "从哪个切出集起重置（集 ID）；省略或给播出顺序中第一个切出集为全量重置，其他切出集为部分重置（保留播出顺序中它之前的集）"
+            "从哪个切出集起重置（集 ID）；省略或给播出顺序中第一个切出集会移除全部旧分集到项目回收站，其他切出集为部分重置（保留其前面的切出集）"
         ),
     )
     confirm_consumed: bool = Field(
         default=False,
         strict=True,
-        description="已向用户说明波及的已消费集并获确认后置 true；首次调用不传，由工具先返回受影响清单",
+        description="部分重置波及已消费集时，已向用户说明影响并获确认后置 true。全量重置会把全部旧集移入项目回收站，不需要此确认",
     )
 
 
 class ResetEpisodePlanningResult(ToolMessage):
     confirmation_required: bool
+    #: 从当前分集列表移除的集；全量重置时这些集已移入项目回收站。
     removed_episodes: list[int] = Field(default_factory=list)
     deleted_files: list[str] = Field(default_factory=list)
     archived_files: list[str] | list[tuple[str, str]] = Field(default_factory=list)
@@ -3439,6 +3444,49 @@ async def reset_episode_planning(
         return ToolOutcome(problem=problem)
     value = request.value
     project_before = await asyncio.to_thread(services.projects.load_project, scope.project_name)
+    first_cut = first_cut_episode_id(project_before)
+    full_reset = value.episode_id is None or value.episode_id == first_cut
+    if full_reset:
+        try:
+            episode_ids = {
+                number
+                for entry in project_before.get("episodes") or []
+                if isinstance(entry, Mapping)
+                and (number := parse_positive_episode_num(entry.get("episode"))) is not None
+            }
+            active_ids: set[int] = set()
+            for status in ("queued", "running"):
+                page = 1
+                while True:
+                    listing = await services.queue.list_tasks(
+                        project_name=scope.project_name,
+                        status=status,
+                        page=page,
+                        page_size=200,
+                    )
+                    items = listing.get("items") or []
+                    for task in items:
+                        record = {key: task.get(key) for key in ("resource_id", "script_file", "payload")}
+                        active_ids.update(episode_ids_in_record(record))
+                    if len(items) < 200:
+                        break
+                    page += 1
+        except Exception as exc:
+            return ToolOutcome(
+                problem=ToolProblem(
+                    "episode_reset_failed",
+                    f"无法确认旧集是否仍有排队或执行中的任务，未执行全量重置：{exc}",
+                )
+            )
+        active = sorted(episode_ids & active_ids)
+        if active:
+            return ToolOutcome(
+                problem=ToolProblem(
+                    "episode_reset_tasks_active",
+                    f"全量重置未执行：以下旧集仍有排队或执行中的任务：{'、'.join(describe_episode_for_agent(project_before, n) for n in active)}。"
+                    "任务结束或取消后可重新执行全量重置。",
+                )
+            )
     try:
         result = await _run_sync_transaction(
             lambda: resetter(
@@ -3455,7 +3503,7 @@ async def reset_episode_planning(
     def _episodes(ids: list[int]) -> str:
         return "、".join(describe_episode_for_agent(project_before, episode_id) for episode_id in ids)
 
-    partial = value.episode_id is not None and value.episode_id != first_cut_episode_id(project_before)
+    partial = not full_reset
     start = describe_episode_for_agent(project_before, value.episode_id) if value.episode_id is not None else ""
     retired_note = "转为无原文的集并标 stale（原文已重新规划），移到播出顺序末尾，剧本、媒体等产物与产物登记都保留"
     if isinstance(result, ResetConfirmationRequired):
@@ -3493,10 +3541,13 @@ async def reset_episode_planning(
             "接续规划从保留段最后一个切出集的结尾读起。"
         ]
     else:
-        lines = [f"✅ 已全量重置分集规划：{count} 个切出集退回未规划，下次规划从整本源文开头读起。"]
+        lines = [
+            f"✅ 已全量重置：{count} 个旧集已从分集列表全部移除并移入项目回收站。"
+            "剧本、媒体等已有产物随集保留，可从项目回收站恢复。"
+        ]
     if result.retired_episodes:
         lines.append(f"{_episodes(result.retired_episodes)} {retired_note}。")
-    if result.removed_episodes:
+    if result.removed_episodes and partial:
         lines.append(f"{_episodes(result.removed_episodes)} 还没有产物，已移出账本。")
     if result.deleted_files:
         lines.append(f"已删除可重造的派生集文件 {len(result.deleted_files)} 个。")
@@ -3506,7 +3557,7 @@ async def reset_episode_planning(
     lines.append(
         "请调用 plan_episodes 继续规划；新规划的集分配新的集 ID，不复用被清除的集 ID。"
         if partial
-        else "自带原文与无原文的集保留不动，请调用 plan_episodes 从头重新规划；新规划的集分配新的集 ID，不复用被清除的集 ID。"
+        else "整本源文保留。请调用 plan_episodes 从头重构全部分集；新集使用新集 ID，不复用旧集 ID。"
     )
     return ToolOutcome(
         value=ResetEpisodePlanningResult(

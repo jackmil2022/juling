@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { ReferenceUnitCapability } from "@/types";
 import { formatNameList } from "@/utils/list-format";
 import { bucketLabel } from "./unit-tier-problem";
+import { Button } from "@/components/ui/button";
+import { Bot } from "lucide-react";
 
 /**
  * 声明引用与可用参考图分裂的结构化提示：逐条点名缺图 / 未登记的引用与桶的改变。服务端已按
@@ -10,9 +12,11 @@ import { bucketLabel } from "./unit-tier-problem";
 export function ReferenceSplitAlert({
   capability,
   className,
+  onRepairWithAgent,
 }: {
   capability: ReferenceUnitCapability;
   className: string;
+  onRepairWithAgent?: () => void;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   return (
@@ -45,6 +49,14 @@ export function ReferenceSplitAlert({
           </li>
         )}
       </ul>
+      {onRepairWithAgent && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" onClick={onRepairWithAgent}>
+            <Bot aria-hidden data-icon="inline-start" />
+            {t("reference_unit_repair_agent")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

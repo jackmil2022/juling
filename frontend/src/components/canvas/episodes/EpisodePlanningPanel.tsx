@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PopoverDescription, PopoverTitle } from "@/components/ui/popover";
-import { withEpisodePlanRequirements, withInstruction } from "@/components/layout/project-guide";
+import { episodePlanningPrompt, withInstruction } from "@/components/layout/project-guide";
 import { useAppStore } from "@/stores/app-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import { useTasksStore } from "@/stores/tasks-store";
@@ -73,13 +73,12 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
   };
 
   const handToAgent = () => {
-    const prefill = started ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan");
-    prefillAssistant(withInstruction(t, withEpisodePlanRequirements(t, prefill), instruction));
+    prefillAssistant(withInstruction(t, episodePlanningPrompt(t, started ? "continue" : "plan"), instruction));
     onStarted?.();
   };
 
-  const handCleanToAgent = () => {
-    prefillAssistant(withEpisodePlanRequirements(t, t("dashboard:guide_prefill_clean_source")));
+  const handRepartitionToAgent = () => {
+    prefillAssistant(withInstruction(t, episodePlanningPrompt(t, "repartition"), instruction));
     onStarted?.();
   };
 
@@ -148,9 +147,9 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
             ) : null}
           </dl>
         ) : null}
-        <Button size="sm" className="self-start" onClick={handCleanToAgent}>
+        <Button size="sm" className="self-start" onClick={handRepartitionToAgent}>
           <Bot aria-hidden data-icon="inline-start" />
-          {t("dashboard:guide_clean_source")}
+          {t("dashboard:guide_replan_action")}
         </Button>
       </div>
     );
@@ -159,10 +158,10 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <PopoverTitle>{started ? t("dashboard:guide_plan_continue_title") : t("dashboard:guide_plan_title")}</PopoverTitle>
+        <PopoverTitle>{started ? t("dashboard:guide_replan_action") : t("dashboard:guide_plan_title")}</PopoverTitle>
         <PopoverDescription>
           {started
-            ? t("dashboard:episode_planning_continue_detail", { volume: formatVolume(t, remaining, view.unit) })
+            ? t("dashboard:episode_planning_repartition_detail", { volume: formatVolume(t, remaining, view.unit) })
             : t("dashboard:guide_plan_detail")}
         </PopoverDescription>
       </div>
@@ -177,10 +176,16 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={handToAgent}>
+        <Button size="sm" onClick={started ? handRepartitionToAgent : handToAgent}>
           <Bot aria-hidden data-icon="inline-start" />
-          {t("dashboard:guide_hand_to_agent")}
+          {t(started ? "dashboard:guide_replan_action" : "dashboard:guide_hand_to_agent")}
         </Button>
+        {started ? (
+          <Button variant="outline" size="sm" onClick={handToAgent}>
+            <Bot aria-hidden data-icon="inline-start" />
+            {t("dashboard:guide_continue_plan_action")}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

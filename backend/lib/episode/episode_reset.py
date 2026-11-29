@@ -1,31 +1,13 @@
-"""分集规划重置：把账本中切自整本源文的集退回未规划状态的逃生口。
+"""重置分集规划。
 
-只动切出集：自带原文与无原文的集不占用整本源文，两种重置都原样保留它们的条目、集文件与下游产物，
-相对顺序不变（见 ``docs/adr/0031``）。
+全量重置（不传 ``episode_id`` 或指定第一个切出集）会把所有旧集从当前分集列表移除，并逐集通过正式删除事务移入
+项目回收站。自带原文、无原文和已制作集都包括在内；原文、剧本、媒体、版本历史与产物登记可从回收站恢复。
+整本源文保留，历史最高集 ID 不回退，新规划从源文开头开始。
 
-账本坐标绑定具体源文内容，源文被替换或账本被写坏后，规划入口会因坐标越界 / 范围无效而永久失败。
-全量重置（不指定集）是这种局面的唯一出路：**零前置校验**——不读旧坐标、不解析范围，账本处于任何
-损坏状态都必须执行成功，执行后切出集不再占用整本源文、源文指纹与快照清除，``plan_episodes`` 可从头
-重新规划。
+部分重置保留指定切出集之前的切出集，先验证源文指纹与保留段坐标，再清除目标集及之后的切出集。已制作集转为
+无原文 stale 集并保留产物；未制作集移出账本。
 
-部分重置（指定播出顺序中第一个切出集之外的某个切出集）保留账本里它之前的集、清除它及其后的切出集，
-与全量重置相反，走**前置校验**：全部已记录源文指纹须与当前源文一致，且保留段的 ``source_range`` 须
-落在当前源文界内、沿源文位置前进——任一不满足都无法安全推算「保留到哪、退回到哪」，直接拒绝执行
-（账本不改动）并指引改用全量重置。接续规划的起点由账本推导，随之退到保留段最后一个切出集的结尾。
-
-被清除的切出集按被替换的旧集处理：有产物的（账本标 consumed，或磁盘上已有剧本 / script_plan）转为无原文的集、
-标 stale，产物与产物清单里的登记都仍归它，按原相对顺序移到播出顺序末尾；没有产物的移出账本。两种重置都不回退
-项目历史最高号（``lib.episode.episode_ids``）：被清除的集 ID 不再分配，重新规划出的集取新 ID，旧 ID 的产物不会
-被新集认领。
-
-本模块刻意不依赖 :class:`lib.backends.text_generator.TextGenerator`：重置不调模型，
-逃生口不能因供应商未配置而失效。写入与 ``EpisodePlanner`` 共用同一把项目锁
-（``ProjectManager.update_project``），提交纪律一致。
-
-被清除的切出集的集文件按「是否可从账本重造」分流：带 ``source_range`` 的
-``source/episode_N.txt`` 是派生物，直接删除；无 ``source_range`` 的集文件可能是
-老项目原件（含手工内容，无坐标可重造），改名留底而非删除。下游产物（剧本 JSON、
-script_plan 中间文件、媒体）一律不删，产物清单不动。
+本模块不调用文本模型。全量重置有在途集任务时由调用层拒绝；部分重置使用账本确认流程。
 """
 
 from __future__ import annotations
@@ -37,6 +19,11 @@ from pathlib import Path
 from typing import Any
 
 from lib.artifacts.formal_write import formal_write_transaction
+from lib.episode.episode_deletion import (
+    EpisodeDeletionConfirmationRequired,
+    EpisodeDeletionResult,
+    delete_episode,
+)
 from lib.episode.episode_ledger import (
     SOURCE_FINGERPRINTS_KEY,
     discover_episode_file_aliases,
@@ -46,6 +33,7 @@ from lib.episode.episode_ledger import (
     parse_episode_num,
     parse_source_range,
 )
+from lib.episode.episode_replan import REPLAN_CANDIDATE_KEY
 from lib.episode.episode_sources import (
     SOURCE_ORIGIN_FIELD,
     SOURCE_SNAPSHOTS_DIR,
@@ -94,7 +82,7 @@ class ResetConfirmationRequired:
 class EpisodeResetResult:
     """重置执行结果：处置的集号与文件处置去向（相对项目根的 POSIX 路径）。"""
 
-    #: 移出账本的集（没有产物）。
+    #: 从当前分集列表移除的集；全量重置时每集均移入项目回收站。
     removed_episodes: list[int]
     deleted_files: list[str]
     archived_files: list[tuple[str, str]]  # (原路径, 留底路径)
@@ -375,6 +363,69 @@ def _other_origin_episode_ids(project: Mapping[str, Any]) -> frozenset[int]:
     )
 
 
+def _delete_all_episodes_to_trash(
+    pm: ProjectManager, project_name: str, project: Mapping[str, Any]
+) -> EpisodeResetResult:
+    """全量重置：逐集走正式删除事务，所有旧集及其产物进入项目回收站。"""
+    raw = project.get("episodes")
+    if raw is None:
+        entries: list[Any] = []
+    elif isinstance(raw, list):
+        entries = raw
+    else:
+        raise EpisodeResetError("分集账本格式异常，无法安全移除全部分集")
+
+    episode_ids: list[int] = []
+    seen_episode_ids: set[int] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            raise EpisodeResetError("分集账本含无法识别的条目，无法安全移除全部分集")
+        number = parse_episode_num(entry.get("episode"))
+        if number is None or number < 1:
+            raise EpisodeResetError("分集账本含无效集 ID，无法安全移除全部分集")
+        if number not in seen_episode_ids:
+            seen_episode_ids.add(number)
+            episode_ids.append(number)
+
+    removed: list[int] = []
+    consumed: list[int] = []
+    for number in episode_ids:
+        try:
+            outcome = delete_episode(pm, project_name, number)
+            if isinstance(outcome, EpisodeDeletionConfirmationRequired):
+                outcome = delete_episode(pm, project_name, number, revision=outcome.impact.revision)
+            if not isinstance(outcome, EpisodeDeletionResult):
+                raise EpisodeResetConflictError(f"删除集 ID {number} 时账本持续变化，请重新执行全量重置")
+        except Exception as exc:
+            completed = "、".join(map(str, removed)) or "无"
+            raise EpisodeResetError(
+                f"全量重置已移入回收站的集：{completed}；处理集 ID {number} 失败：{exc}。"
+                "已完成的删除可在项目回收站恢复，重新执行可继续清理剩余分集。"
+            ) from exc
+        removed.append(number)
+        if outcome.impact.has_products:
+            consumed.append(number)
+
+    def clear_planning_state(current: dict[str, Any]) -> None:
+        current.pop(SOURCE_FINGERPRINTS_KEY, None)
+        current.pop(REPLAN_CANDIDATE_KEY, None)
+
+    try:
+        pm.update_project(project_name, clear_planning_state)
+    except Exception as exc:
+        completed = "、".join(map(str, removed)) or "无"
+        raise EpisodeResetError(
+            f"旧集已移入回收站：{completed}；清除旧规划指纹或候选方案失败：{exc}。可重新执行全量重置。"
+        ) from exc
+
+    return EpisodeResetResult(
+        removed_episodes=removed,
+        deleted_files=[],
+        archived_files=[],
+        consumed_episodes=consumed,
+    )
+
+
 def reset_episode_planning(
     project_path: str | Path,
     *,
@@ -383,14 +434,14 @@ def reset_episode_planning(
 ) -> EpisodeResetResult | ResetConfirmationRequired:
     """重置分集规划账本。
 
-    不给 ``episode_id``（或它是播出顺序中的第一个切出集）：全量重置，零前置校验，账本处于任何
-    损坏状态都必须执行成功（见模块文档）。给出其他集：部分重置，保留播出顺序中它之前的集，
+    不给 ``episode_id``（或它是播出顺序中的第一个切出集）：全量删除所有集到项目回收站。给出其他集：
+    部分重置，保留播出顺序中它之前的切出集，
     见 :func:`_resolve_partial_reset` 的前置校验；校验不通过时指名具体原因并指引改用全量
     重置，账本不被改动。被清除的集 ID 不会被再次分配，重新规划出的集取历史最高号之后的新 ID。
 
-    两种模式都对波及已消费集（账本标 consumed 或磁盘已有剧本 / script_plan 产物）且未
-    ``confirm_consumed`` 时不执行，返回 :class:`ResetConfirmationRequired` 等待
-    显式确认；确认后执行，已消费集转为无原文的集并标 stale，下游产物与产物清单里的登记一律保留。
+    全量重置按用户调用视为删除授权，旧集和产物可从回收站恢复。部分重置波及已消费集且未
+    ``confirm_consumed`` 时返回 :class:`ResetConfirmationRequired`；确认后已消费集转为无原文 stale 集，
+    下游产物与产物清单保留。
 
     Raises:
         EpisodeResetError: ``episode_id`` 非正整数、部分重置前置校验未通过、或
@@ -413,6 +464,8 @@ def reset_episode_planning(
         and not is_cut_episode(target)
     ):
         raise EpisodeResetError(f"集（id={episode_id}）不是切自整本源文的集；分集规划重置只能从切出集起算")
+    if episode_id is None or episode_id == first_cut_episode_id(project):
+        return _delete_all_episodes_to_trash(pm, project_name, project)
     partial_from = None if episode_id is None or episode_id == first_cut_episode_id(project) else episode_id
 
     def _boundary(p: Mapping[str, Any]) -> _PartialReset | None:

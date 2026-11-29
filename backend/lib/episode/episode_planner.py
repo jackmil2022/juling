@@ -4,7 +4,8 @@ plan() 从账本推导的规划起点（按源文位置排在最后的切出集�
 :func:`lib.episode.episode_sources.planning_start`）起取一个源文窗口，由文本模型一次规划出窗口内所有
 剧情弧完整的集（标题/钩子/切分锚点；drama 另含分集大纲），schema 强约束 + 锚点存在性/唯一性/连续性
 机械校验，失败自动重试并附上一轮失败原因。整本源文的文件先后取项目登记的清单顺序。自带原文与无原文的
-集不占用整本源文，也不挡规划；新切出的集紧接在最后一个切出集之后，账本里还没有切出集时排在末尾。
+集不占用整本源文，也不挡规划；新切出的集紧接在最后一个切出集之后。若没有切出集，先排在重置后保留的
+stale 无原文集之前；否则排在末尾。
 窗口内找不到剧情弧完整的切分点时，模型返回空列表，这一批以 :class:`NoCutPointError` 报错。
 
 写入阶段在同一把项目锁内完成：写账本 + 写本批新集的集文件（其他集的集文件不动）+ 清理余文文件 + 同步源文
@@ -90,6 +91,22 @@ logger = logging.getLogger(__name__)
 
 # 单批源文窗口字数，不是创作者参数，Web、Agent 与项目设置都不能覆盖
 PLANNING_WINDOW_CHARS = 50000
+
+
+def _episode_plan_insert_index(episodes: list[Any]) -> int:
+    """把新切出集放在最后一个切出集后；全量重置后则放在退役旧集前。"""
+    for index in range(len(episodes) - 1, -1, -1):
+        entry = episodes[index]
+        if isinstance(entry, Mapping) and is_cut_episode(entry):
+            return index + 1
+    for index, entry in enumerate(episodes):
+        if (
+            isinstance(entry, Mapping)
+            and entry.get(SOURCE_ORIGIN_FIELD) == SourceOrigin.NONE.value
+            and entry.get("ledger_status") == "stale"
+        ):
+            return index
+    return len(episodes)
 
 # 每集在结构化输出里占用的 token 估算（标题、钩子、锚点；剧情演绎另含故事节点与下集预告语），
 # 按偏大口径取值；剧情演绎实际约 250–450 token
@@ -659,17 +676,11 @@ class EpisodePlanner:
             if changed:
                 raise _source_changed_error(changed)
             episodes_list = [e for e in (p.get("episodes") or []) if e is not None]
-            # 新集一律分配历史最高号之后的集 ID，紧接在最后一个切出集之后（没有切出集时排在末尾）；
-            # 规划空段时按源文位置插在空段两侧的切出集之间
+            # 新集一律分配历史最高号之后的集 ID，紧接在最后一个切出集之后；全量重置后没有切出集时，
+            # 先插到已制作、因重置退役的 stale 无原文集之前，避免旧集占住新方案的开头。
+            # 规划空段时按源文位置插在空段两侧的切出集之间。
             if gap is None:
-                insert_at = next(
-                    (
-                        index + 1
-                        for index in range(len(episodes_list) - 1, -1, -1)
-                        if isinstance(episodes_list[index], Mapping) and is_cut_episode(episodes_list[index])
-                    ),
-                    len(episodes_list),
-                )
+                insert_at = _episode_plan_insert_index(episodes_list)
             else:
                 file_index = next(i for i, doc in enumerate(current_sources) if doc.rel_path == source_rel)
                 insert_at = cut_insert_index(
@@ -941,7 +952,7 @@ class EpisodePlanner:
         snap_whitespace_tail: bool,
         max_episodes: int | None,
     ) -> tuple[list[NarrationEpisodeDraft], list[int]]:
-        """LLM 调用 + schema/机械校验循环；重试 prompt 附上一轮失败原因。模型返回空列表时原样返回。
+        """LLM 调用 + schema/机械校验循环；重试 prompt 附上一轮失败原因，包括空分集结果。
 
         结构化输出被输出上限截断时 :class:`TextOutputTruncatedError` 直接短路本循环——
         重发同一份必然再截断的请求没有意义；转为 :class:`PlanningOutputTruncatedError` 冒泡，
@@ -954,6 +965,7 @@ class EpisodePlanner:
         if self.generator is None:
             raise RuntimeError("TextGenerator 未初始化，请使用 EpisodePlanner.create() 工厂方法")
         failure: list[str] | None = None
+        empty_results = 0
         for attempt in range(1, self.max_attempts + 1):
             try:
                 result = await self.generator.generate(
@@ -973,7 +985,13 @@ class EpisodePlanner:
                 draft = self._parse_draft(result.text, draft_model)
                 drafts: list[NarrationEpisodeDraft] = list(draft.episodes)
                 if not drafts:
-                    return [], []
+                    empty_results += 1
+                    failure = [
+                        "上一轮返回了空 episodes，尚未生成任何新集。请重新检查整个窗口，按剧情弧完整、连续且不重叠的规则寻找可行的自然切分点；"
+                        "不要因为目标集数不确定或首选边界不理想就返回空列表。只有确实不存在任何完整剧情弧边界时才返回空列表。"
+                    ]
+                    logger.warning("分集规划第 %d/%d 次尝试未返回任何新集", attempt, self.max_attempts)
+                    continue
                 if max_episodes is not None and len(drafts) > max_episodes:
                     logger.warning(
                         "规划输出 %d 集超过每批上限 %d，截断保留前 %d 集（其余留给下一批）",
@@ -987,6 +1005,8 @@ class EpisodePlanner:
             except _DraftRejected as exc:
                 failure = exc.reasons
                 logger.warning("分集规划第 %d/%d 次尝试未通过校验：%s", attempt, self.max_attempts, exc)
+        if empty_results == self.max_attempts:
+            return [], []
         raise EpisodePlanningError(
             f"分集规划连续 {self.max_attempts} 次未通过校验，最后一轮原因：{'; '.join(failure or [])}"
         )

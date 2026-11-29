@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const { existsSync, mkdirSync, createWriteStream, readFileSync, writeFileSync, renameSync, readdirSync } = require('node:fs');
+const { createServer } = require('node:net');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 const { promisify } = require('node:util');
@@ -35,6 +36,17 @@ function launch(command, args, options = {}) {
     if (!quitting) fail(new Error(`本地服务已退出（${code ?? signal}）。请查看 projects/runtime/desktop.log。`));
   });
   return child;
+}
+
+function findLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(error => error ? reject(error) : resolve(port));
+    });
+  });
 }
 
 function waitForVite(child) {
@@ -123,18 +135,19 @@ async function start() {
   gateway = bridge;
   let url = `${gateway.url}/app/projects`;
   if (dev) {
+    const vitePort = await findLoopbackPort();
+    if (quitting) return;
     vite = launch(process.execPath, [path.join(root, 'frontend/node_modules/vite/bin/vite.js'),
-      '--host', '127.0.0.1', '--port', '0'], {
+      '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort'], {
       cwd: path.join(root, 'frontend'),
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JULING_BACKEND_URL: gateway.url },
     });
-    const viteReady = waitForVite(vite);
+    const devOrigin = `http://127.0.0.1:${vitePort}`;
     await window.loadFile(path.join(__dirname, 'loading.html'));
-    const devOrigin = await viteReady;
     bridge.setDevOrigin(new URL(devOrigin).origin);
     url = `${devOrigin}/app/projects`;
-    log.write(`JULING_DESKTOP_VITE_READY ${devOrigin}\n`);
     await waitFor(devOrigin, () => quitting);
+    log.write(`JULING_DESKTOP_VITE_READY ${devOrigin}\n`);
   }
   if (quitting) return;
   const origin = new URL(url).origin;
