@@ -13,7 +13,6 @@ from lib.i18n.display_names import DisplayNames
 from lib.prompts.minimax import (
     format_h3_reference_slots,
     h3_boundary_instruction,
-    h3_continuity_instruction,
     h3_reference_slot,
     is_minimax_h3_video,
 )
@@ -25,7 +24,7 @@ from lib.script.reference_video.voice_settings import VoiceRenderSettings
 def format_video_preview_media(
     text: str, references: list[dict[str, str]], facts: VideoRequestFacts,
 ) -> str:
-    """Label actual attachments by type and add the same Director boundary instructions as the workflow."""
+    """Label actual attachments and mirror the Director prompt."""
     if not (facts.h3_director or is_minimax_h3_video(facts.model_id)):
         return text
     counts = dict.fromkeys(("image", "video", "audio"), 0)
@@ -38,7 +37,6 @@ def format_video_preview_media(
         return text
 
     text = format_h3_reference_slots(text, director=True, images=counts["image"], videos=counts["video"], audios=counts["audio"])
-    has_frames = any(ref.get("role") in {"first_frame", "last_frame"} for ref in references)
     has_neighbors = any(ref.get("role") in {"previous_video", "next_video"} for ref in references)
     pika_reference_mode = facts.h3_pika and (has_neighbors or any(counts.values()))
     boundary_lines = []
@@ -48,10 +46,6 @@ def format_video_preview_media(
             counts["image"] += 1
             ref["slot"] = h3_reference_slot("image", counts["image"], director=True)
             boundary_lines.append(h3_boundary_instruction(ref["slot"], first=role == "first_frame"))
-        elif role in {"previous_video", "next_video"} and (not has_frames or pika_reference_mode):
-            counts["video"] += 1
-            ref["slot"] = h3_reference_slot("video", counts["video"], director=True)
-            boundary_lines.append(h3_continuity_instruction(ref["slot"], previous=role == "previous_video", pika=facts.h3_pika))
     return "\n".join((text, *boundary_lines))
 
 

@@ -4,7 +4,7 @@ import { useLocation } from "wouter";
 import { AlertTriangle, Bot, ChevronDown, Loader2 } from "lucide-react";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS, enqueueEpisodePlanning } from "@/actions/generation";
+import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
 import { ApiRequestError } from "@/api/errors";
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
@@ -18,7 +18,7 @@ import { useDemoWorkbench } from "@/onboarding/use-demo-workbench";
 import { useAppStore } from "@/stores/app-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import { refreshAfterWrite } from "@/components/canvas/shared/refreshAfterWrite";
-import { isResourceBusy, useActiveResourceIds, useTasksStore } from "@/stores/tasks-store";
+import { useActiveResourceIds, useTasksStore } from "@/stores/tasks-store";
 import type { EpisodeMeta } from "@/types";
 import type { EpisodeNextStep, WorkflowStatus } from "@/types/workflow";
 import { errMsg } from "@/utils/async";
@@ -120,44 +120,23 @@ function GuideButtonView({
   button,
   primary,
   instruction,
-  projectName,
   onNavigate,
 }: {
   button: GuideButton;
   primary: boolean;
   instruction: string;
-  projectName: string;
   onNavigate: (to: string) => void;
 }) {
   const { t } = useTranslation();
-  const [submitting, setSubmitting] = useState(false);
   const act: StepAct =
     button.kind === "nav"
       ? { key: button.label, label: button.label, kind: "nav", intent: { type: "route", path: button.to } }
-      : button.kind === "agent"
-        ? { key: button.label, label: button.label, kind: "agent", intent: { type: "agent", text: button.prefill } }
-        : { key: button.label, label: button.label, kind: "ai", intent: { type: "route", path: episodesViewPath() } };
-  const planEpisodes = async () => {
-    if (EPISODE_PLANNING_SLOTS.some((slot) => isResourceBusy("text_episode_plan", projectName, slot))) {
-      useAppStore.getState().pushToast(t("dashboard:episode_planning_busy"), "error");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await enqueueEpisodePlanning(projectName, instruction.trim() || null);
-      onNavigate(episodesViewPath());
-    } catch (err) {
-      useAppStore.getState().pushToast(errMsg(err), "error");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      : { key: button.label, label: button.label, kind: "agent", intent: { type: "agent", text: button.prefill } };
   const onRun = () => {
     if (button.kind === "nav") onNavigate(button.to);
-    else if (button.kind === "agent") prefillAssistant(withInstruction(t, button.prefill, instruction));
-    else void planEpisodes();
+    else prefillAssistant(withInstruction(t, button.prefill, instruction));
   };
-  return <StepActButton act={act} onRun={onRun} asLink={!primary} busy={submitting} />;
+  return <StepActButton act={act} onRun={onRun} asLink={!primary} />;
 }
 
 function NextPanel({
@@ -195,7 +174,6 @@ function NextPanel({
             button={button}
             primary
             instruction={guide.instruction ? instruction : ""}
-            projectName={projectName}
             onNavigate={onNavigate}
           />
         ))}
@@ -208,7 +186,6 @@ function NextPanel({
                 button={button}
                 primary={false}
                 instruction=""
-                projectName={projectName}
                 onNavigate={onNavigate}
               />
             ))}

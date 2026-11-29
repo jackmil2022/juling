@@ -39,7 +39,7 @@ from juling_market_core.comfyui.bindings import positive_number as _positive_num
 from juling_market_core.comfyui.bindings import targets_of as _targets
 from juling_market_core.comfyui.graph import link_of
 from juling_market_core.comfyui.workflow import is_link, node_inputs
-from lib.prompts.minimax import format_h3_reference_slots, h3_boundary_instruction, h3_continuity_instruction, h3_reference_slot
+from lib.prompts.minimax import format_h3_reference_slots, h3_boundary_instruction, h3_reference_slot
 from lib.prompts.prompt_utils import append_avoid_text, normalize_image_prompt, split_avoid_lines
 
 from .audio_inputs import apply_reference_audio
@@ -173,13 +173,9 @@ def build_workflow(
     # 剧灵 驱动」（档位为空、界面只读），请求里那个秒数是规划层借的，不是用户选的。
     seam_trim = (0, 0)
     if director_id is not None:
-        director_dropped, seam_trim = _configure_director(
-            workflow, bindings, director_id, media, duration_seconds, pika=pika
-        )
-        dropped += director_dropped
+        dropped += _configure_director(workflow, bindings, director_id, media, duration_seconds, pika=pika)
         frames = None
         if duration_seconds is not None and (fps := _bound_fps(workflow, bindings)) is not None:
-            # Director's group length uses the H3 17k+5 frame grid.
             count = max(5, round(duration_seconds * fps))
             frames = count + (5 - count) % 17
             _mutable_inputs(workflow[director_id])["total_frames"] = frames
@@ -188,6 +184,14 @@ def build_workflow(
         frames = _write_frames(workflow, bindings, duration_seconds=driven)
         if duration_seconds is not None and (group := minimax_reference_duration_node(workflow, bindings)) is not None:
             _mutable_inputs(workflow[group])["duration_sec"] = float(duration_seconds)
+    actual_seed = _write_seed(workflow, bindings, requested=seed, rng=rng or Random())
+    if director_id is not None and (media.previous_clip or media.next_clip):
+        guide_dropped, guide_frames, seam_trim = _apply_director_guidance(
+            workflow, bindings, director_id, media, duration_seconds,
+        )
+        dropped += guide_dropped
+        if guide_frames is not None:
+            frames = guide_frames
     if any(seam_trim):
         dropped += _bypass_output_video_trims(workflow, bindings)
     elif duration_seconds is not None and (trim_node := output_video_trim(workflow, bindings)) is not None:
@@ -199,7 +203,6 @@ def build_workflow(
             _mutable_inputs(trim)["length"] = max(1, round(duration_seconds * fps))
         else:
             _mutable_inputs(trim)["duration"] = float(duration_seconds)
-    actual_seed = _write_seed(workflow, bindings, requested=seed, rng=rng or Random())
 
     return BuiltWorkflow(
         workflow=workflow,
@@ -370,7 +373,7 @@ def _align_down(value: int, step: int) -> int:
 def _configure_director(
     workflow: dict[str, Any], bindings: Mapping[str, Any], node: str, media: MediaInputs, duration: float | None,
     *, pika: bool = False,
-) -> tuple[tuple[str, ...], tuple[int, int]]:
+) -> tuple[str, ...]:
     director = _mutable_inputs(workflow[node])
     reference_media = bool(media.reference_images or media.reference_videos or media.reference_audio_files)
     keyframes = bool(media.start_image or media.end_image or media.keyframe_mode)
@@ -419,63 +422,148 @@ def _configure_director(
         director.update(model=[fl2va, 0], task_type=task_type,
                         steps=20, sampler="euler", scheduler="simple", cfg=1.0)
 
-    slots = iter(enumerate(_targets(bindings.get("reference_videos")), 1))
-    for _ in media.reference_videos:
-        next(slots, None)
-    neighbor_frames = {}
-    for side, filename, count, frame_port, has_audio, source_fps in (
-        ("before", media.previous_clip[0] if media.previous_clip else None,
-         media.previous_clip[1] if media.previous_clip else None, "first_frame",
-         media.previous_clip_has_audio, media.previous_clip_fps),
-        ("after", media.next_clip, media.next_clip_frames, "last_frame",
-         media.next_clip_has_audio, media.next_clip_fps),
-    ):
-        if not filename:
-            continue
-        if keyframes:
-            if frame_port in group:
-                continue
-            port, length = frame_port, 1
-        else:
-            slot = next(slots, None)
-            if slot is None:
-                neighbor = "上一镜" if side == "before" else "下一镜"
-                raise ComfyuiError(EXECUTION_ERROR, node=node, detail=f"参考视频槽位不足，无法传入{neighbor}，请减少其他参考视频。")
-            ordinal, target = slot
-            port = target["consumer"]["input"]
-            length = 22 if pika and side == "before" else 5
-            if pika:
-                length = min(count, length) if count is not None else length
-                neighbor_frames[side] = length
-            slot = h3_reference_slot("video", ordinal, director=True)
-            group["prompt"] += "\n" + h3_continuity_instruction(slot, previous=side == "before", pika=pika)
-        loader, split, batch = (f"juling_{side}_{suffix}" for suffix in ("video", "split", "frames"))
-        if any(i in workflow for i in (loader, split, batch)):
-            raise ComfyuiError(EXECUTION_ERROR, node=node, detail=f"H3 边界节点 ID 冲突：{side}。")
-        workflow[loader] = {"class_type": "LoadVideo", "inputs": {"file": filename}}
-        workflow[split] = {"class_type": "GetVideoComponents", "inputs": {"video": [loader, 0]}}
-        workflow[batch] = {"class_type": "ImageFromBatch", "inputs": {
-            "image": [split, 0], "batch_index": max(0, (count or 0) - length) if side == "before" else 0,
-            "length": length,
-        }}
-        group[port] = [batch, 0]
-        if pika and not keyframes and has_audio and port.startswith("ref_videos.ref_video_"):
-            suffix = port.removeprefix("ref_videos.ref_video_")
-            fps = source_fps or _bound_fps(workflow, bindings) or 24
-            duration_seconds = length / fps
-            trim = f"juling_{side}_audio"
-            if trim in workflow:
-                raise ComfyuiError(EXECUTION_ERROR, node=node, detail=f"H3 边界节点 ID 冲突：{side} audio。")
-            workflow[trim] = {"class_type": "TrimAudioDuration", "inputs": {
-                "audio": [split, 1],
-                "start_index": -duration_seconds if side == "before" else 0.0,
-                "duration": duration_seconds,
-            }}
-            group[f"ref_video_audios.ref_video_audio_{suffix}"] = [trim, 0]
-
     deleted: list[str] = []
     _prune_orphans(workflow, orphaned, pinned=_output_nodes(bindings), deleted=deleted)
-    return tuple(deleted), (neighbor_frames.get("before", 0), neighbor_frames.get("after", 0))
+    return tuple(deleted)
+
+
+def _apply_director_guidance(
+    workflow: dict[str, Any], bindings: Mapping[str, Any], node: str, media: MediaInputs, duration: float | None,
+) -> tuple[tuple[str, ...], int | None, tuple[int, int]]:
+    """Expose the Director's sampling graph so external clips can anchor its AV latent."""
+    director = _mutable_inputs(workflow[node])
+    reference_mode = "r2v_groups" in director
+    group_link = director["r2v_groups" if reference_mode else "i2v_groups"]
+    group = node_inputs(workflow[str(group_link[0])])
+    guides = []
+    for side, filename, count, has_audio, fps, maximum, anchor in (
+        ("before", media.previous_clip[0] if media.previous_clip else None,
+         media.previous_clip[1] if media.previous_clip else None, media.previous_clip_has_audio,
+         media.previous_clip_fps, 22, "first_frame"),
+        ("after", media.next_clip, media.next_clip_frames, media.next_clip_has_audio,
+         media.next_clip_fps, 5, "last_frame"),
+    ):
+        if filename and anchor not in group:
+            available = min(count, maximum) if count is not None else maximum
+            if available < 1:
+                raise ComfyuiError(EXECUTION_ERROR, node=node, detail="H3 段间引导视频没有可用帧。")
+            length = next(size for size in (22, 5, 1) if size <= available)
+            guides.append((side, filename, count, has_audio, fps, length))
+    if not guides:
+        return (), None, (0, 0)
+
+    fps = _bound_fps(workflow, bindings)
+    if fps != 24 or duration is None:
+        raise ComfyuiError(EXECUTION_ERROR, node=node, detail="H3 段间引导需要 24 fps 和明确的生成时长。")
+    visible = round(duration * fps)
+    head = next((length for side, *_, length in guides if side == "before"), 0)
+    tail = next((length for side, *_, length in guides if side == "after"), 0)
+    frames = visible + head + tail
+    frames += (5 - frames) % 17
+
+    def add(name: str, class_type: str, **inputs: Any) -> list[Any]:
+        key = f"juling_h3_{name}"
+        if key in workflow:
+            raise ComfyuiError(EXECUTION_ERROR, node=node, detail=f"H3 段间引导节点 ID 冲突：{key}。")
+        workflow[key] = {"class_type": class_type, "inputs": inputs}
+        return [key, 0]
+
+    vae, audio_vae = director["video_vae"], director["audio_vae"]
+    if reference_mode:
+        conditioning_type = "MiniMaxH3ReferenceToVideo"
+        attachments = {key: value for key, value in group.items() if key.startswith(
+            ("ref_images.", "ref_videos.", "ref_video_audios.", "ref_audios.")
+        )}
+        attachments.update(audio_vae=audio_vae, ref_image_size=group.get("ref_image_size", "match"))
+    else:
+        conditioning_type = "MiniMaxH3ImageToVideo"
+        attachments = {key: group[key] for key in ("first_frame", "last_frame") if key in group}
+    positive = add("conditioning", conditioning_type, clip=director["clip"], vae=vae, prompt=group["prompt"],
+                   width=director["width"], height=director["height"], length=frames, **attachments)
+    latent = [positive[0], 1]
+    visual_guides = {}
+    for side, filename, count, has_audio, source_fps, length in guides:
+        before = side == "before"
+        start = max(0, (count or length) - length) if before else 0
+        video = add(f"{side}_video", "LoadVideo", file=filename)
+        components = add(f"{side}_components", "GetVideoComponents", video=video)
+        images = add(f"{side}_frames", "ImageFromBatch", image=components, batch_index=start, length=length)
+        audio_inputs = {}
+        if has_audio and (before or length > 1):
+            audio = add(f"{side}_audio", "TrimAudioDuration", audio=[components[0], 1],
+                        start_index=start / (source_fps or fps), duration=length / (source_fps or fps))
+            audio_inputs = {"audio": audio, "audio_vae": audio_vae}
+        visual_guides[side] = {"image": images, "frame_idx": 0 if before else head + visible}
+        positive = add(f"{side}_guide", "MiniMaxH3AddGuide", positive=positive, latent=latent,
+                       vae=vae, **visual_guides[side], **audio_inputs)
+
+    # The shipped TaoMate stage re-encodes Director video and freezes Director audio.
+    # Keep its visual anchors through the second denoising pass as well.
+    for sampler_id, entry in tuple(workflow.items()):
+        if entry.get("class_type") != "SamplerCustomAdvanced":
+            continue
+        sampler_inputs = node_inputs(entry)
+        av_link = _as_link(sampler_inputs.get("latent_image"))
+        guider_link = _as_link(sampler_inputs.get("guider"))
+        if not av_link or not guider_link:
+            continue
+        av = workflow.get(str(av_link[0]), {})
+        if av.get("class_type") != "LTXVConcatAVLatent":
+            continue
+        upscaler_link = _as_link(node_inputs(av).get("video_latent"))
+        if not upscaler_link:
+            continue
+        upscaler = workflow.get(str(upscaler_link[0]), {})
+        if upscaler.get("class_type") != "MinimaxH3LatentUpscalerNode2D":
+            continue
+        encoder_link = _as_link(node_inputs(upscaler).get("latent"))
+        if not encoder_link or not _refers_to(node_inputs(workflow.get(str(encoder_link[0]), {})).get("pixels"), node):
+            continue
+        refinement = workflow.get(str(guider_link[0]), {})
+        conditioning_port = {"BasicGuider": "conditioning", "CFGGuider": "positive"}.get(refinement.get("class_type"))
+        if conditioning_port is None:
+            continue
+        refine_inputs = _mutable_inputs(refinement)
+        for side, anchor in visual_guides.items():
+            refine_inputs[conditioning_port] = add(
+                f"refine_{sampler_id}_{side}_guide", "MiniMaxH3AddGuide", positive=refine_inputs[conditioning_port],
+                latent=av_link, vae=vae, **anchor,
+            )
+
+    model = add("shift", "MiniMaxH3SigmaShift", model=director["model"],
+                shift_video=director.get("shift_video", 12.0), shift_audio=director.get("shift_audio", 3.0))
+    sigmas = director.get("sigmas") or add("sigmas", "BasicScheduler", model=model,
+                                            scheduler=director["scheduler"], steps=director["steps"], denoise=1.0)
+    cfg = float(director.get("cfg", 1.0))
+    if cfg == 1.0:
+        guider = add("guider", "BasicGuider", model=model, conditioning=positive)
+    else:
+        negative = add("negative", "CLIPTextEncode", clip=director["clip"], text=group.get("negative_prompt", ""))
+        guider = add("guider", "CFGGuider", model=model, positive=positive, negative=negative, cfg=cfg)
+    noise = add("noise", "RandomNoise", noise_seed=director["seed"])
+    sampler = add("sampler_type", "KSamplerSelect", sampler_name=director["sampler"])
+    samples = add("samples", "SamplerCustomAdvanced", noise=noise, guider=guider, sampler=sampler,
+                  sigmas=sigmas, latent_image=latent)
+    images = add("decoded_video", "VAEDecodeTiled", samples=samples, vae=vae,
+                 tile_size=512, overlap=64, temporal_size=64, temporal_overlap=8)
+    audio = add("decoded_audio", "VAEDecodeAudio", samples=samples, vae=audio_vae)
+    outputs = {0: images, 1: audio, 2: fps}
+    deleted = [node]
+    for key, entry in tuple(workflow.items()):
+        for port, value in node_inputs(entry).items():
+            if not _refers_to(value, node):
+                continue
+            if value[1] in outputs:
+                _mutable_inputs(entry)[port] = outputs[value[1]]
+            elif entry.get("class_type") == "PreviewAny" and not _has_consumer(workflow, key):
+                del workflow[key]
+                deleted.append(key)
+                break
+            else:
+                raise ComfyuiError(EXECUTION_ERROR, node=node, detail=f"H3 段间引导无法替换导演台输出 {value[1]}。")
+    orphaned = _link_sources(workflow.pop(node))
+    _prune_orphans(workflow, orphaned, pinned=_output_nodes(bindings), deleted=deleted)
+    return tuple(deleted), frames, (head, frames - head - visible)
 
 
 _VIDEO_TRIM_NODES = {"Video Slice", "VideoTemporalCrop"}

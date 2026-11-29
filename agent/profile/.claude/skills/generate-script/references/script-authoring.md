@@ -2,6 +2,8 @@
 
 Agent 直接补写既有分镜的视觉层、修复已保存的草稿。参考生视频单元、显式重写与广告整稿走下文的后端文本工具。
 
+为已确认使用 MiniMax H3 的任务编写或重写提示词时，先读取对应技能：[H3 Image](../../h3-image-prompt-writing/SKILL.md)或 [H3 视频](../../h3-prompt-writing/SKILL.md)。视频端点和能力通过 `get_video_capabilities` 确认。Agent 直接编写时结合技能与预览规则。走后端文本工具时，把与本集和实际参考素材相关的写法提炼进 `instructions`，保留用户附加要求和剧灵输出契约。
+
 ## Agent 补写既有分镜
 
 适用于正式脚本包含 `segments`、`scenes` 或 `shots`，且任务仅补缺。确认集 ID、脚本文件名和用户指定范围。用 `get_workflow_plan` 核对当前状态，用 `get_episode_script` 读取正式脚本与 `revision`。

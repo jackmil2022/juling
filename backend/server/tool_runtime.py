@@ -2581,6 +2581,13 @@ class ToolMessage(BaseModel):
     message: str
 
 
+class EpisodePlanningGap(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_file: str = Field(min_length=1, description="未切分原文所在的整本源文文件")
+    end: int = Field(gt=0, description="分集视图中的原文终点偏移")
+
+
 class PlanEpisodesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -2590,6 +2597,10 @@ class PlanEpisodesRequest(BaseModel):
             "用户分集附加指令原文（可选，如「按章节对齐切分」）；原样注入规划 prompt 的「附加指令」分节，"
             f"遵循强度由正文表达，需要强约束时在正文写明。每批调用都要重复带上，缺省 / 空白视同未传，最长 {MAX_INSTRUCTIONS_LEN} 字符"
         ),
+    )
+    gap: EpisodePlanningGap | SkipJsonSchema[None] = Field(
+        default=None,
+        description="可选：只规划指定文件中截至 end 的未切分原文；长段分批时每次调用沿用相同范围。",
     )
 
     @field_validator("instructions")
@@ -3038,8 +3049,13 @@ async def plan_episodes(
     """规划一批：从规划起点读一个窗口，提交其中剧情弧完整的集。"""
     if problem := await _plan_episodes_gate(scope, services):
         return ToolOutcome(problem=problem)
+    gap = (
+        None
+        if request.value.gap is None
+        else (request.value.gap.source_file, request.value.gap.end)
+    )
     if planner_cls is not EpisodePlanner:
-        return await _execute_plan_episodes(request, scope, services, planner_cls=planner_cls)
+        return await _execute_plan_episodes(request, scope, services, planner_cls=planner_cls, gap=gap)
     return await _submit_text_task(
         task_type=_TEXT_EPISODE_PLAN,
         operation="plan_episodes",
@@ -3960,6 +3976,7 @@ __all__ = [
     "PatchEpisodeScriptRequest",
     "PatchProjectRequest",
     "PlanEpisodesRequest",
+    "EpisodePlanningGap",
     "ProjectContent",
     "ProjectFileContent",
     "ProjectFileEntry",

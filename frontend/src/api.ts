@@ -192,7 +192,6 @@ import type {
   CreateEpisodeBody,
   EpisodeDeletionResponse,
   EpisodePlanningResponse,
-  PlanningGap,
   EpisodeSourceWriteResult,
   EpisodesView,
   ManualSplitAction,
@@ -2179,22 +2178,6 @@ class API {
         ...(options.confirmMergedUnits ? { confirm_merged_units: options.confirmMergedUnits } : {}),
         dry_run: options.dryRun ?? false,
       }),
-    });
-  }
-
-  /**
-   * AI 规划分集：从规划起点逐窗规划到整本源文结尾，每一窗是一个排队的文本任务；提交即返首窗的生成批次。
-   * 已有进行中的分集规划时 409，没有整本源文等准入不成立时 422。附加指令不写进项目。
-   * @enqueue
-   */
-  static async planEpisodes(
-    projectName: string,
-    instructions: string | null,
-    gap: PlanningGap | null = null
-  ): Promise<EpisodePlanningResponse> {
-    return this.request(`/projects/${encodeURIComponent(projectName)}/episode-planning`, {
-      method: "POST",
-      body: JSON.stringify(gap === null ? { instructions } : { instructions, gap }),
     });
   }
 

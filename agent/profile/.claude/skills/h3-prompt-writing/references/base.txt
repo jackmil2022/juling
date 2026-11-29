@@ -1,0 +1,222 @@
+# 视频提示词编写指南（T2VA / I2VA / FL2VA / L2VA）
+
+## 1. 任务概述
+
+- **T2VA**：从文字构建完整的音画时间线。
+- **I2VA**：T2VA 正文，加上首帧指令和以首帧为起点向后发展的画面路径。
+- **FL2VA**：T2VA 正文，加上首尾帧指令和从首帧到尾帧的连续路径。
+- **L2VA**：T2VA 正文，加上尾帧指令和从合理的先前状态逐步衔接到尾帧的路径。
+
+## 2. 最终提示词结构
+
+### 2.1 第一部分为对齐指令
+
+**T2VA** 不含图像对齐指令，直接从三个核心字段开始。
+
+**I2VA** 固定使用以下句式，将 `<Picture 1>` 作为目标视频第 0.00 秒的画面进行完整参考。
+
+```text
+For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+```
+
+**FL2VA** 固定使用以下句式，将 Picture 1 与第 0.00 秒、Picture 2 与视频结束时间点对齐。
+
+```text
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.
+```
+
+**L2VA** 固定使用以下句式，只将 `<Picture 1>` 与视频结束时间点对齐。
+
+```text
+How the reference pictures align with the target video — <Picture 1> (from [Shot N]) aligns with the S.SS-second mark of the target video.
+```
+
+其中，`N` 是实际最终镜头的编号，`S.SS` 是保留恰好两位小数的实际视频时长。指令必须是最终提示词的第一行，与核心字段之间空一行。
+
+### 2.2 第二部分包含三个核心字段
+
+```text
+integrated_multimodal_description: [Shot 1] ...
+
+overall_soundscape: ...
+
+non_diegetic_music: ...
+```
+
+- **integrated_multimodal_description**：沿时间线描述画面、动作、镜头、说话人、对白、演唱和场景内声音。
+- **overall_soundscape**：概述整段视频的环境声、物理动作声和非语言人声。
+- **non_diegetic_music**：描述仅观众能听到、片中人物听不到的背景配乐。
+
+## 3. 把关键帧纳入多模态描述
+
+### 3.1 I2VA 以图像为起点向后发展
+
+`<Picture 1>` 是视频第 0.00 秒的实际首帧，属于 `[Shot 1]`。描述应先确立源图中的风格、主体、构图与场景的参照要素，再交代接下来的动作。人物身份、服装、颜色、关键物体和空间关系应保持一致。
+
+建议依次写明**首帧锚点、动作起始、连续变化、结果或反应**。
+
+### 3.2 FL2VA 描述首尾帧之间的路径
+
+Picture 1 是开场，Picture 2 是结尾。重点交代主体如何移动、姿态怎样改变、如何操作物体、构图如何变化，以及场景或灯光如何过渡。
+
+FL2VA 通常优先使用单镜头，便于模型在首尾帧之间连续插值。只有明确指定时才使用多镜头。最后的 `[Shot N]` 必须在视频结束时达到尾帧。
+
+建议依次写明**首帧状态、可观察的中间变化、逐步缩小的差异、尾帧状态**。
+
+### 3.3 L2VA 推断开场并在结尾衔接到参考图
+
+`<Picture 1>` 是视频的尾帧，属于最终的 `[Shot N]`，原本并不一定属于 Shot 1。根据用户意图和尾帧推断合理的先前状态，再描述人物、物体、相机和场景如何逐渐接近参考图。
+
+建议依次写明**合理的先前状态、明确的动作及过渡路径、最终镜头中的逐渐衔接、到达尾帧**。
+
+## 4. 编写三个共用的核心段落
+
+### 4.1 沿时间线展开多模态描述
+
+`integrated_multimodal_description` 是改写提示词的主体。每个细节都应对应可见或可听的内容，包括视觉风格、初始构图、主体外观和位置、场景及关键道具、动作与反应、镜头变化、对白及同步的场景内声音。
+
+在 `[Shot 1]` 开头明确总体风格和初始构图。常见风格包括 `Cinematic`（电影风格）、`live-action`（实拍）、`2D-animated`（二维动画）、`3D CG`（三维计算机图形）、`claymation`（黏土动画）、`watercolor`（水彩）和 `vintage film`（复古胶片）。使用关键帧时从参考图判断风格，T2VA 则依据用户文字选择。
+
+```text
+[Shot 1] 实拍，电影风格，中远景框取……
+```
+
+### 4.2 镜头与切换
+
+首个镜头不加时间戳。后续镜头按顺序编号，每个都从切点时间开始。切点必须严格递增，并在视频时长范围内。
+
+```text
+[Shot 2] At 00:03.500, 相机切到……
+```
+
+普通切换可使用 `the camera cuts to`、`the shot cuts to`、`the shot transitions to`、`the shot changes to` 或 `the shot switches to`。用户明确要求时，也可使用叠化、淡入淡出或划像。切换应带来有关主体、空间、状态、视点或时间的新信息。若只需改变距离或略微改变角度，优先通过运镜实现。
+
+### 4.3 运镜的类型、幅度和速度
+
+完整的运镜表述有三个维度。**运动类型**决定相机如何移动，**幅度**决定构图变化的范围，**速度**决定这种变化的节奏。只有幅度或速度对镜头有实际影响时才需写出，中等幅度和正常速度通常省略。
+
+| 维度 | 可用表述 | 说明 |
+|-|-|-|
+| 运动类型 | `Zoom In / Zoom Out` | 相机机身固定，改变焦距 |
+| 运动类型 | `Push In / Pull Out` | 相机向前推近或向后拉远 |
+| 运动类型 | `Pan Left / Pan Right` | 相机位置不变，镜头水平向左或向右转动 |
+| 运动类型 | `Truck Left / Truck Right` | 相机水平向左或向右平移 |
+| 运动类型 | `Tilt Up / Tilt Down` | 相机位置不变，镜头向上或向下转动 |
+| 运动类型 | `Pedestal Up / Pedestal Down` | 整台相机向上或向下移动 |
+| 运动类型 | `Arc Shot` | 相机沿弧线绕主体移动 |
+| 运动类型 | `Tracking Shot` | 相机跟随移动中的主体 |
+| 运动类型 | `Static Shot` | 相机位置与镜头均保持静止 |
+| 运动类型 | `Shake Slightly / Shake Strongly` | 相机轻微或剧烈晃动 |
+| 运动类型 | `POV` | 主体的主观视角 |
+| 运动类型 | `Roll Clockwise / Roll Counterclockwise` | 相机绕镜头轴顺时针或逆时针滚转 |
+| 幅度 | `with small amplitude` | 小范围变化 |
+| 幅度 | `with large amplitude` | 大范围变化 |
+| 速度 | `at slow speed` | 缓慢移动 |
+| 速度 | `at fast speed` | 快速移动 |
+
+运镜应作为当前镜头内的动作，用自然英文表达，避免在句末堆叠孤立的标签。
+
+```text
+相机以小幅度、缓慢地推向她手中的折叠信件。
+相机快速向右大幅摇动，露出敞开的门口。
+相机保持固定镜头，跑步者离开画面。
+```
+
+### 4.4 发声者、对白和演唱
+
+说话、演唱或在画外发出人声的主体使用稳定的编号，例如 `(S1)` 和 `(S2)`。多个已编号的发声者同时说话或演唱时，用 `(S1,S2)` 一类组合编号。同一发声者的编号跨镜头一致，从不发声的人物不分配编号。
+
+发声者首次出现时，根据画面和声音提供足以确立稳定身份的信息，例如角色类型、年龄、性别、是否出现在画面内、音高、音色、语速或口音。发声者的识别描述、编号、动作和说话方式放在 `<d>` 外。`<d>` 内只放语言标签和用户实际提供的发声内容。每个词和标点都须逐字保留，不翻译也不改写。
+
+```text
+声音轻柔、带气声的年轻女子 (S1) 说：<d>[English] I get off at the next station.</d>
+两个孩子 (S1,S2) 一起大喊：<d>[English] Wait for us!</d>
+```
+
+旁白固定使用 `says in an off-screen voiceover`。每个旁白 `<d>` 块之后紧接着说明画面中相应人物的嘴唇保持闭合。
+
+```text
+The man (S1) says in an off-screen voiceover: <d>[English] I still remember that road.</d> while his lips remain completely closed.
+```
+
+同一句对白或歌词跨镜头时，在两段的衔接处分别使用 `<scenetrans>`，并明确声音持续越过切点。讲话在视频结束时被截断，则使用 `<cutoff>`。可用 `continues seamlessly across the cut`、`continues uninterrupted into the next shot`、`carries over from the previous shot` 或 `remains audible across the transition` 等说法表示声音连续。
+
+### 4.5 画面文字
+
+所有实际可见的横幅文字、招牌、标签、字幕和霓虹字都用英文双引号括起。文字及标点逐字保留，不翻译。
+
+```text
+门口上方亮着一块写有 "营业中" 的红色霓虹招牌。
+```
+
+### 4.6 overall_soundscape
+
+用 1–4 句英文连成一段，概述整段视频中的环境声、物理动作声和非语言人声，例如风声、雨声、车流、脚步、布料摩擦、碰撞、呼吸、笑声或喘气。对白、演唱和场景内音乐已归入多模态描述，不在本段重复。只有用户明确要求全片完全静音时才填写 `N/A`。
+
+```text
+overall_soundscape: 雨点持续敲打咖啡馆的窗户，底下是低微而持续的室内环境声。门铃响了一下，接着是湿鞋踏过地面的脚步声和椅子的轻微刮擦声。
+```
+
+### 4.7 non_diegetic_music
+
+用 1–3 句英文描述仅观众能听见、片中人物听不见的背景配乐。重点写乐器配置、速度、节奏和强弱变化，不用抽象的情绪词，也不解释配乐的情绪功能。人物能听见的演唱、乐器演奏、收音机、电视或手机音乐属于场景内事件，应写入多模态描述。没有场景外配乐时填写 `N/A`。
+
+```text
+non_diegetic_music: 缓慢而疏落的钢琴音符，随后加入持续的低音弦乐，音量渐强后淡出。
+```
+
+## 5. 案例
+
+### 案例 1：T2VA
+
+没有参考图像时，直接从文字构建完整的时间线。可补充与用户意图一致的场景、人物、动作和声音细节。
+
+```text
+integrated_multimodal_description: [Shot 1] 实拍，电影风格，中远景框取一位面包师在日出前打开街边小面包店的木挡窗。相机缓慢地小幅推近。一位中年面包师 (S1) 用平静、略带沙哑的声音说话，同时把刚出炉的一条面包放到木柜台上：<d>[English] First batch of the morning.</d> [Shot 2] At 00:05.000, 相机切到特写，切开的面包升起热气。面包师最后几个字从上一镜头延续到这一镜头。
+
+overall_soundscape: 木挡窗在寂静的街道上擦响着打开，面包店里传出托盘的轻碰声。门铃响了一下，随后是轻微的脚步声和切面包时清脆的声音。
+
+non_diegetic_music: 原声吉他以中速轻柔地重复一个乐句，加入疏落的低音提琴音符，最后缓缓淡出。
+```
+
+### 案例 2：I2VA
+
+先写首帧指令，再用 Picture 1 中的主体、构图和场景作为 Shot 1 的起点，然后描述场景如何继续发展。
+
+```text
+For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+
+integrated_multimodal_description: [Shot 1] 实拍，电影风格。<Picture 1> 中的年轻女子仍坐在布满雨水的列车窗旁，她的外貌、服装、座位位置以及车厢布局都保持一致。她从折叠的信纸抬起目光，望向窗外掠过的城市灯火，相机缓慢地向右小幅平移。她的倒影掠过玻璃。年轻女子 (S1) 用轻柔、带气声的嗓音说：<d>[English] I get off at the next station.</d> 她沿着信纸原有的折痕把它叠好。
+
+overall_soundscape: 车轮发出均匀的金属节奏，底下是通风系统低沉的嗡鸣。雨滴轻敲车窗，她手里的信纸轻轻沙沙作响。
+
+non_diegetic_music: 缓慢而持续的大提琴音，伴以间隔较长的钢琴音，音量逐渐降低。
+```
+
+### 案例 3：FL2VA
+
+两张图像分别锚定开场和结尾。正文应写清连接二者的运动路径，避免重复描述两个静态画面。下例为时长八秒的单镜头。
+
+```text
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 8.00-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] 实拍，电影风格。一位浑身淋湿的骑车人从 Picture 1 确立的位置及取景开始，站在一辆银色自行车旁，手握尚未撑开的黑伞。相机缓慢地小幅拉远。她松开车把，将伞举过肩头，向上推伞柄上的滑套，直到伞面张开。水顺着展开的伞面流下。她迈步来到伞下，把伞柄转到最终角度，并在镜头结束时停在 Picture 2 所确立的姿势、空间间距和构图上。
+
+overall_soundscape: 持续的雨声落在路面上，随后是伞柄滑套的一声金属轻响，以及伞面撑开时轻轻的一声啪响。有水从自行车架滴下，远处车辆驶过。
+
+non_diegetic_music: N/A
+```
+
+### 案例 4：L2VA
+
+图像只锚定最后一刻。先确立兼容的先前状态，再让动作、物体状态和构图逐渐衔接到最终镜头的 Picture 1。下例为时长六秒的单镜头。
+
+```text
+How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the 6.00-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] 实拍，电影风格。近景开场，完好的玻璃杯靠近深色木桌的边缘。<Picture 1> 所见的那只手和衣袖从右侧靠近。指尖碰到杯口时，相机缓慢地小幅推近。杯子倾斜、坠落，砰的一声撞上地面。裂纹在杯体上蔓延，碎片向外滑开。临近结束时，飞散的碎片逐渐减速、静止，玻璃碎片的分布、手的位置、相机角度、光线和最终构图都与 <Picture 1> 完全一致。
+
+overall_soundscape: 指尖轻敲杯子，杯底划过桌面，杯子随后落地，清脆地摔碎。小碎片四处散开，在地上滑行后逐渐停下。
+
+non_diegetic_music: 缓慢、低沉的电子脉冲声，在杯子摔碎后立即停止。
+```

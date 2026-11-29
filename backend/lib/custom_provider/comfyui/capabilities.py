@@ -52,7 +52,7 @@ def continuous_director_node(definition: Mapping[str, Any]) -> str | None:
 
 
 def supports_bidirectional_continuity(definition: Mapping[str, Any]) -> bool:
-    return is_pika_ref2va(definition) and len(targets_of(definition["bindings"].get("reference_videos"))) >= 2
+    return continuous_director_node(definition) is not None
 
 
 def is_pika_ref2va(definition: Mapping[str, Any]) -> bool:

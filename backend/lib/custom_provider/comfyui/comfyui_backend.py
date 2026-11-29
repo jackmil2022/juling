@@ -138,7 +138,6 @@ class ComfyuiVideoBackend(ProviderJobIdPersistenceMixin):
         neighbors = (request.previous_video, request.next_video)
         if any(neighbors) and not self.accepts_previous_video:
             raise ComfyuiError(EXECUTION_ERROR, node="LoadVideo", detail="该工作流不支持镜头衔接视频。")
-        video_count += sum(path is not None for path in neighbors)
         if video_count > video_slots:
             raise VideoCapabilityError("video_reference_videos_exceeded", model=self._model, limit=video_slots, count=video_count)
         # 预检使用本地引用占位，不上传：无效绑定、欠填或缺失画幅必须在所有外部写入前失败。

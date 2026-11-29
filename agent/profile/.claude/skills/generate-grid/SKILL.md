@@ -6,3 +6,5 @@ description: 仅用于开启 `grid_storyboard` 的 narration / drama 参考图�
 # 生成宫格参考图
 
 执行前，用 Read 读取[操作正文：宫格生成、审阅和切分](references/grid-generation.md)（项目内 `.claude/skills/generate-grid/references/grid-generation.md`）。
+
+为已选 MiniMax H3 Image 模型编写或重写提示词时，先读取 [H3 Image 提示词技能](../h3-image-prompt-writing/SKILL.md)。

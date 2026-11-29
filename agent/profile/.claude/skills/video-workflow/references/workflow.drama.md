@@ -4,7 +4,7 @@
 
 主 Agent 查项目状态和 `next_action`，派合适的子智能体，展示结果并取得用户确认后再推进。每次派发只传**文件路径和关键参数**，不传大块内容；子智能体完成一个明确目标即返回，由主 Agent 衔接动作。
 
-主 Agent **不加载、不处理小说原文，也不生成剧本**。原文由子智能体自行读取。
+主 Agent 不读小说来判断剧情或选择分集点；分集边界交给 `plan_episodes`。为清理格式时只读取、编辑格式噪声，不做文学改写。
 
 步骤适用性看计划。参考图生视频（`storyboard`，含 `grid_storyboard` 宫格开关）与参考生视频（`reference_video`）的数据结构及 schema 差异见 [生成模式](../../../references/generation-modes.md)。
 
@@ -49,6 +49,12 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 ## `plan_episodes` / `reset_episode_planning`：分集规划
 
+### 分集前清洗与格式化
+
+分集前用 `get_source_text` 检查已登记的整本源文。仅清理明确的格式噪声：移除 HTML 展示标签但保留标签内正文、解码 HTML 实体、删除零宽字符和无意义控制字符、统一换行并规范段落空行。不得润色或改写剧情、对白、标点、数字、专名和顺序，不得删减有效正文。无格式噪声时跳过写入。
+
+需要修改时只用 `edit_source_text`。若工具返回 `confirmation_required` 或受影响集清单，先向用户说明影响并等待明确确认，再带原 `revision` 重试；不得自动重置、绕过确认或以直接文件写入替代。完成后再调用 `plan_episodes`。向用户用自然语言回报清洗结果与分集摘要，不展示原始 JSON。
+
 **恢复触发**：`next_action.type` 为 `"reset_episode_planning"` 时，先按 `next_action.args` 调
 `mcp__juling__reset_episode_planning`。工具若返回已消费集确认要求，展示影响范围并取得用户明确确认，
 再追加 `confirm_consumed: true` 重试；重置成功后刷新计划，按新的权威动作继续。
@@ -62,7 +68,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 1. 规划前快速核对 `project.json`：
    - `source_language` 是否与源文实际语言一致。优先级：**用户显式配置 > 自动推断**（正常路径由 overview 生成自动落盘）；发现不一致时**提醒用户（WARN）、说明后果并建议修正**（错误配置会使规划的体量度量与语言前提失真），用户未修正时按显式配置继续，不阻塞流程。字段缺失或经用户确认有误时，走 `mcp__juling__patch_project({"settings": {"source_language": "en"|"vi"|"zh"}})` 写入
    - `episode_target_units`（每集目标体量，按 `source_language` 解读为阅读单位）：已设置则直接沿用；缺失且用户在对话中明确给过字数 → 经 `mcp__juling__patch_project({"settings": {"episode_target_units": N}})` 写入；缺失但项目设了 `episode_target_duration` 时，工具会按该时长经口播语速折算出每集体量，**不必再问用户字数**；两者都没有也可直接规划（工具会按短视频节奏自行把握体量），无需强制询问
-2. 调用 `mcp__juling__plan_episodes({})`。窗口大小与每批集数由工具按文本模型的最大输出长度决定，不可配置；本批报「找不到完整切分点」时请用户手工切出这一段再继续，输出截断的出路见工具描述。**用户在规划前给出分集附加指令时**（如"严格按章节切分，一章一集""每集在某处收尾"），把附加指令原文经 `instructions` 传入：`mcp__juling__plan_episodes({"instructions": "附加指令原文"})`；附加指令原样注入规划 prompt 的「附加指令」分节，遵循强度由正文表达——用户明确要求硬性遵循时，把强度措辞一并写进正文（如「必须全部落实：一章一集」）。长篇会分多批规划（每批一次工具调用），该附加指令**不持久化**，须在规划完成前**每一批调用都重复带上同一 `instructions`**
+2. 调用 `mcp__juling__plan_episodes({})`。窗口大小与每批集数由工具按文本模型的最大输出长度决定，不可配置；本批报「找不到完整切分点」时请用户手工切出这一段再继续，输出截断的出路见工具描述。Web 端「规划这段未切分原文」入口交接时，调用带 `gap: {source_file, end}`，长段每批沿用同一范围，直到 `source_exhausted=true`。**用户在规划前给出分集附加指令时**（如"严格按章节切分，一章一集""每集在某处收尾"），把附加指令原文经 `instructions` 传入：`mcp__juling__plan_episodes({"instructions": "附加指令原文"})`；附加指令原样注入规划 prompt 的「附加指令」分节，遵循强度由正文表达——用户明确要求硬性遵循时，把强度措辞一并写进正文（如「必须全部落实：一章一集」）。长篇会分多批规划（每批一次工具调用），该附加指令**不持久化**，须在规划完成前**每一批调用都重复带上同一 `instructions`**
 3. **批级审阅**：把工具返回的账本摘要展示给用户，征求意见；每一集的首尾原文都展示给用户才算完成——用户靠它核对分集边界是否切对
 4. 用户提出意见（一句话可同时包含任意多处意见，含全局偏好）→ 走「重置 + 重新规划」：先调用 `mcp__juling__reset_episode_planning({"episode_id": X})`，`episode_id` 取意见中播出顺序最早受影响那一集的集 ID，保留播出顺序中其前的集不受影响；最早受影响的是第一个切出集时省略 `episode_id`，即全量重置
 5. **已消费集警告确认**：重置会波及已消费集（已有 script_plan/剧本/媒体产物）时，工具会返回受影响集清单而不执行——把影响范围告知用户、获得明确确认后，追加 `"confirm_consumed": true` 重新调用；确认执行后这些集转为无原文的集、标 stale，移到播出顺序末尾，产物与产物登记都保留

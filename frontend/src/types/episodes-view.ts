@@ -259,12 +259,6 @@ export interface EpisodeSourceWriteResult extends SourceKindChangeResult {
   source_origin: EpisodeSourceOrigin;
 }
 
-/** 「规划这段未切分的原文」：以这一点为终点的那段未切分原文。`end` 是文件内的码位偏移。 */
-export interface PlanningGap {
-  source_file: string;
-  end: number;
-}
-
 export interface CreateEpisodeBody {
   /** 插在哪一集之后（集 ID）；缺省放在播出顺序末尾。 */
   after?: number | null;

@@ -9,13 +9,11 @@ import { episodeDisplayName, episodePosition, type EpisodeLedger } from "@/utils
  * 顶栏状态条「下一步」的呈现形状：由项目层制作状态的 `next_action` 与 `next_alternatives` 投影而来，
  * 界面不自行推断下一步。
  *
- * 按钮分三种：`nav` 跳到工作台里能完成这一步的位置；`agent` 把请求预填进 Agent 输入框，由用户确认发送；
- * `ai` 直接提交这一步（目前只有 AI 规划分集）。还没有 Web 直接调用入口的动作只给 `agent`。
+ * `nav` 跳到工作台里能完成这一步的位置；`agent` 把请求预填进 Agent 输入框，由用户确认发送。
  */
 export type GuideButton =
   | { kind: "nav"; label: string; to: string }
-  | { kind: "agent"; label: string; prefill: string }
-  | { kind: "ai"; label: string; action: "plan_episodes" };
+  | { kind: "agent"; label: string; prefill: string };
 
 export interface ProjectNextGuide {
   /** 状态条右段「下一步」后面的短语。 */
@@ -147,12 +145,12 @@ export function projectNextGuide(
         detail: planned ? t("dashboard:guide_plan_continue_detail") : t("dashboard:guide_plan_detail"),
         instruction: true,
         primary: [
-          agent(planned ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan")),
-          {
-            kind: "ai",
-            label: planned ? t("dashboard:episode_planning_continue") : t("dashboard:episode_planning_start"),
-            action: "plan_episodes",
-          },
+          agent(
+            withEpisodePlanRequirements(
+              t,
+              planned ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan"),
+            ),
+          ),
         ],
         alternatives,
         episodeId: null,
@@ -191,6 +189,11 @@ export function projectNextGuide(
 export function withInstruction(t: TFunction, prefill: string, instruction: string): string {
   const text = instruction.trim();
   return text ? `${prefill}\n${t("dashboard:guide_prefill_instruction", { instruction: text })}` : prefill;
+}
+
+/** 附加源文格式清洗、确认与分集结果回显要求。 */
+export function withEpisodePlanRequirements(t: TFunction, prefill: string): string {
+  return `${prefill}\n\n${t("dashboard:episode_source_cleanup_instructions")}`;
 }
 
 /** 集的产物里有比当前内容旧的（参考图或视频）。 */

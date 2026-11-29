@@ -1,18 +1,18 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { Bot, CheckCircle2, Loader2 } from "lucide-react";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS, enqueueEpisodePlanning } from "@/actions/generation";
+import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PopoverDescription, PopoverTitle } from "@/components/ui/popover";
-import { withInstruction } from "@/components/layout/project-guide";
+import { withEpisodePlanRequirements, withInstruction } from "@/components/layout/project-guide";
 import { useAppStore } from "@/stores/app-store";
 import { useProjectsStore } from "@/stores/projects-store";
-import { isResourceBusy, useTasksStore } from "@/stores/tasks-store";
+import { useTasksStore } from "@/stores/tasks-store";
 import type { EpisodesView } from "@/types";
 import { errMsg } from "@/utils/async";
 import { lastInstruction, rememberInstruction } from "@/utils/last-instruction";
@@ -26,18 +26,16 @@ interface Props {
   view: EpisodesView;
   /** 本项目有分集规划在排队或执行。 */
   active: boolean;
-  /** 已提交规划或交给 Agent：调用方据此收起弹层。 */
+  /** 已交给 Agent：调用方据此收起弹层。 */
   onStarted?: () => void;
 }
 
 /**
- * 「分集」视图页头「AI 规划分集」弹层的内容：附加指令、「交给 Agent」与直接调用，进行中显示进度与停止，
- * 上一次规划失败时给出原因与出路，整本规划完后给出体量统计。
+ * 「分集」视图页头的 Agent 交接、规划进度与停止、失败原因、体量统计及源文清洗入口。
  */
 export function EpisodePlanningPanel({ projectName, view, active, onStarted }: Props) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [instruction, setInstruction] = useState(() => lastInstruction(projectName));
-  const [submitting, setSubmitting] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
   const [finishingWindow, setFinishingWindow] = useState(false);
   const instructionId = useId();
@@ -74,21 +72,15 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
     rememberInstruction(projectName, value);
   };
 
-  const start = async () => {
-    if (submitting) return;
-    if (EPISODE_PLANNING_SLOTS.some((slot) => isResourceBusy("text_episode_plan", projectName, slot))) {
-      useAppStore.getState().pushToast(t("dashboard:episode_planning_busy"), "error");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await enqueueEpisodePlanning(projectName, instruction.trim() || null);
-      onStarted?.();
-    } catch (err) {
-      useAppStore.getState().pushToast(errMsg(err), "error");
-    } finally {
-      setSubmitting(false);
-    }
+  const handToAgent = () => {
+    const prefill = started ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan");
+    prefillAssistant(withInstruction(t, withEpisodePlanRequirements(t, prefill), instruction));
+    onStarted?.();
+  };
+
+  const handCleanToAgent = () => {
+    prefillAssistant(withEpisodePlanRequirements(t, t("dashboard:guide_prefill_clean_source")));
+    onStarted?.();
   };
 
   const stop = async () => {
@@ -156,16 +148,13 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
             ) : null}
           </dl>
         ) : null}
+        <Button size="sm" className="self-start" onClick={handCleanToAgent}>
+          <Bot aria-hidden data-icon="inline-start" />
+          {t("dashboard:guide_clean_source")}
+        </Button>
       </div>
     );
   }
-
-  const handToAgent = () => {
-    prefillAssistant(
-      withInstruction(t, started ? t("dashboard:guide_prefill_plan_continue") : t("dashboard:guide_prefill_plan"), instruction),
-    );
-    onStarted?.();
-  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -191,14 +180,6 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
         <Button size="sm" onClick={handToAgent}>
           <Bot aria-hidden data-icon="inline-start" />
           {t("dashboard:guide_hand_to_agent")}
-        </Button>
-        <Button variant="outline" size="sm" disabled={submitting} onClick={() => void start()}>
-          {submitting ? (
-            <Loader2 aria-hidden data-icon="inline-start" className="animate-spin" />
-          ) : (
-            <Sparkles aria-hidden data-icon="inline-start" />
-          )}
-          {started ? t("dashboard:episode_planning_continue") : t("dashboard:episode_planning_start")}
         </Button>
       </div>
     </div>

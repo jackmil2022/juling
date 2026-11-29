@@ -39,6 +39,7 @@ from server.routers.episode_management import episode_has_active_tasks
 from server.text_generation import MAX_INSTRUCTIONS_LEN
 from server.tool_runtime import (
     CallerContext,
+    EpisodePlanningGap,
     PlanEpisodesRequest,
     ProjectScope,
     Services,
@@ -56,20 +57,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class PlanningGap(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source_file: str
-    end: Annotated[int, Field(gt=0)]
-
-
 class EpisodePlanningRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     instructions: Annotated[str, Field(max_length=MAX_INSTRUCTIONS_LEN)] | None = Field(
         default=None, description="附加指令原文；空白视同未传"
     )
-    gap: PlanningGap | None = Field(
+    gap: EpisodePlanningGap | None = Field(
         default=None, description="只规划以这一点为终点的那段未切分原文；缺省时从规划起点规划到整本源文结尾"
     )
 
@@ -114,7 +108,7 @@ def _context(project_name: str, user_id: str) -> tuple[ProjectScope, CallerConte
     )
 
 
-@router.post("/projects/{project_name}/episode-planning")
+@router.post("/projects/{project_name}/episode-planning", include_in_schema=False)
 async def plan_episodes_to_end(project_name: str, req: EpisodePlanningRequest, user: CurrentUser, _t: Translator):
     """提交 AI 分集规划，从规划起点逐窗规划到整本源文结尾，返回首窗的生成批次。
 

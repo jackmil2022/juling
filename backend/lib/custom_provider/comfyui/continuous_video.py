@@ -272,29 +272,19 @@ class _Run:
             values[key] = paths if key in _LIST_KEYS else next(iter(paths), None)
         self.request = replace(self.request, **values)
         if resume:
-            self._validate_reference_capacity(resume=True)
+            self._validate_reference_capacity()
 
-    def _validate_reference_capacity(self, *, resume: bool = False) -> None:
+    def _validate_reference_capacity(self) -> None:
         definition = self.backend._definition
         if continuous_director_node(definition) is None:
             return
-        if (self.request.start_image or self.request.end_image) and not is_pika_ref2va(definition):
-            return
         slots = len(targets_of(definition["bindings"].get("reference_videos")))
-        last = len(self.clips) - 1
-        for index in range(len(self.clips)):
-            if resume and self.state["jobs"][index] is not None:
-                continue
-            before = index > 0 or self.request.previous_video is not None
-            after = self.request.next_video is not None if index == last else (
-                index % 3 == 2 or resume and self.state["jobs"][index + 1] is not None
-            )
-            count = len(self.request.reference_videos or ()) + int(before) + int(after)
-            if count > slots:
-                raise VideoCapabilityError("video_reference_videos_exceeded", model=self.backend.model, limit=slots, count=count)
-            total = count + len(self.request.reference_images or ()) + len(self.request.reference_audio_files or ())
-            if total > VIDEO_REFERENCE_SLOTS:
-                raise _error(f"H3 连续片段共占用 {total} 个参考槽位，上限 {VIDEO_REFERENCE_SLOTS}。")
+        count = len(self.request.reference_videos or ())
+        if count > slots:
+            raise VideoCapabilityError("video_reference_videos_exceeded", model=self.backend.model, limit=slots, count=count)
+        total = count + len(self.request.reference_images or ()) + len(self.request.reference_audio_files or ())
+        if total > VIDEO_REFERENCE_SLOTS:
+            raise _error(f"H3 连续片段共占用 {total} 个参考槽位，上限 {VIDEO_REFERENCE_SLOTS}。")
 
     def clip_path(self, index: int) -> Path:
         return self.folder / f"clip-{index}.mp4"
@@ -328,12 +318,6 @@ class _Run:
                 if index + 1 in adjacent:
                     following, _ = await continuity_clip(self.clip_path(index + 1), self.clip_path(index).parent / ".continuity", "next_video")
                 request = replace(request, previous_video=previous, next_video=following)
-                if not keyframes or is_pika_ref2va(backend._definition):
-                    slots = len(targets_of(bindings.get("reference_videos")))
-                    count = len(request.reference_videos or ())
-                    count += sum(path is not None for path in (request.previous_video, request.next_video))
-                    if count > slots:
-                        raise VideoCapabilityError("video_reference_videos_exceeded", model=backend.model, limit=slots, count=count)
             media = await backend._upload_media(http, request, job_label=label)
             if director is not None:
                 media = replace(media, keyframe_mode=keyframes and not is_pika_ref2va(backend._definition))
