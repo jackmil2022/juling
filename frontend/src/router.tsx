@@ -4,7 +4,6 @@ import { useEffect, useRef } from "react";
 import { Route, Switch, Redirect, useParams } from "wouter";
 import { useTranslation } from "react-i18next";
 import { StudioLayout } from "@/components/layout";
-import { StudioCanvasRouter } from "@/components/canvas/StudioCanvasRouter";
 import { ProjectsPage } from "@/components/pages/ProjectsPage";
 import { LoginPage } from "@/components/pages/LoginPage";
 import { NotFoundPage } from "@/components/pages/NotFoundPage";
@@ -44,6 +43,7 @@ const ProjectSettingsPage = lazyNamed(
   "ProjectSettingsPage",
 );
 const AssetLibraryPage = lazyNamed(() => import("@/components/pages/AssetLibraryPage"), "AssetLibraryPage");
+const StudioCanvasRouter = lazyNamed(() => import("@/components/canvas/StudioCanvasRouter"), "StudioCanvasRouter");
 // 引导（driver.js）不参与首屏绘制，拆出后与页面并行加载；它自身不渲染 DOM，加载期间无需占位。
 const OnboardingTour = lazyNamed(() => import("@/onboarding/OnboardingTour"), "OnboardingTour");
 

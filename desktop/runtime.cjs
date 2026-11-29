@@ -88,8 +88,9 @@ function forward(backend, request, response) {
 }
 
 // Serve the actual project lobby before Python finishes importing and migrating data.
-async function startDesktopGateway(directory, ready, devOrigin) {
-  const dist = devOrigin ? null : await fs.realpath(directory);
+async function startDesktopGateway(directory, ready, { devMode = false } = {}) {
+  const dist = devMode ? null : await fs.realpath(directory);
+  let devOrigin = null;
   let backend;
   ready.then(url => { backend = url; }, () => {});
   const server = http.createServer(async (request, response) => {
@@ -120,7 +121,11 @@ async function startDesktopGateway(directory, ready, devOrigin) {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => resolve(new URL(`http://127.0.0.1:${server.address().port}`)));
   });
-  return { url: address.origin, close() { server.close(); server.closeAllConnections(); } };
+  return {
+    url: address.origin,
+    setDevOrigin(origin) { devOrigin = new URL(origin).origin; },
+    close() { server.close(); server.closeAllConnections(); },
+  };
 }
 
 module.exports = { waitFor, stopChild, startDesktopGateway };
