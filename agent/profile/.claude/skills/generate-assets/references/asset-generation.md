@@ -3,7 +3,7 @@
 为项目的角色、场景、道具、商品创建资产图，保证整个视频中视觉元素的一致性。
 图像供应商由项目设置选择（不锁定具体 backend）。
 
-> Prompt 编写原则详见 `.claude/references/generation-modes.md` 的"Prompt 语言"章节。
+> Prompt 编写原则详见 `.claude/skills/generate-script/references/generation-modes.md` 的"Prompt 语言"章节。
 
 ## 共同约定
 
@@ -98,7 +98,7 @@
 结果按 `requested / succeeded / failed / blocked / skipped` 逐 ID 返回，ID 形如 `character/张三`（衍生为 `character/张三/战损`）；
 已失效但可复用的旧图进入 `skipped`，不会自动重生；
 按每一项自带的 `problem.code` 与 `problem.action` 决定下一步，不要解析文本。
-结构详见 `.claude/references/generation-results.md`。
+结构详见 `.claude/skills/generate-assets/references/generation-results.md`。
 
 ## 工作流程
 
@@ -135,3 +135,11 @@
 - **场景**：整体构图和标志性特征突出、光线氛围合适
 - **道具**的四格覆盖六面，核对平视和斜视的可见面区别、零件位置、长宽厚比例、材质和开合状态。
 - **商品**：逐格对照原图核对细节与长宽厚比例，特别检查部件数量、相对尺寸、位置、朝向和跨面连续性。四格的商品状态、品牌、文字、配色、材质与结构一致。画面只呈现商品本体与指定背景。
+
+## 供应商素材库
+
+火山方舟与 BytePlus 的素材库通过 `mcp__juling__*` 工具操作。用 `get_provider_asset_links` 查图片当前版本的关联、状态和可用账号，用 `list_provider_library_assets` 浏览账号内素材，用 `select_provider_library_asset` 将用户选中的图片保存为资产图或角色衍生图的新版本并建立关联。经用户同意用 `release_provider_asset_link` 解除关联，图片保留。
+
+用户明确指明图片并要求上传时，才调用 `upload_to_provider_asset_library`，传 `user_requested=true`。上传立即返回任务，后台完成上传和审核。用户问进度时再查询，避免轮询。`active` 后按用户意愿重做。收到 `provider_input_image_rejected` 或 `provider_input_image_rejected_at` 时说明原因和素材库选项，等待用户决定，禁止自行上传、重新生成或换供应商。`provider_asset_link_processing` 表示仍在入库，`provider_asset_link_failed` 表示入库失败。转述状态或原因，由用户选择等待、解除关联后重传，或解除关联后改发普通图片。
+
+素材库账号、对象存储与推理凭证由用户在设置页「素材库与存储」配置，工具结果不含密钥。素材改名或删除由用户在供应商控制台操作。

@@ -54,7 +54,7 @@
 - 只生成剧本中点名的自包含视频单元；未命中的 ID 记为 `blocked`，带 `generation_unit_not_found`。
 - 调用中断后查询 durable batch；只把未成功的 ID 用 `selected`、`force: false` 重发，已完成项归 `skipped`。
 - 结果按 `requested / succeeded / failed / blocked` 逐 ID 返回，
-  结构与问题码见 `.claude/references/generation-results.md`。
+  结构与问题码见 `.claude/skills/generate-assets/references/generation-results.md`。
 
 ### 切换 current 版本
 
@@ -68,7 +68,7 @@
 ### 视频与旁白
 
 视频请求只看剧本：一律按视频单元的编排时长申请档位，准入、报价与恢复都与项目的旁白交付方式无关，
-未配置 TTS 的项目照常生成与恢复视频。旁白配音在剪辑阶段单独生成（`generate-narration-audio`）。
+未配置 TTS 的项目照常生成与恢复视频。旁白配音在剪辑阶段按 `/video-workflow` 的旁白配音分支单独生成。
 `generate_videos` 没有 `narration_delivery` 参数，带上会被拒绝。
 
 ### 整批准入判定与档位确认
@@ -85,7 +85,7 @@ mcp__juling__generate_videos({"script": "episode_1.json", "target": {"scope": "e
                                "confirmed_request_durations": {"E1U1": 8}})
 ```
 
-要在提交前先把费用交给用户确认时（如 `edit-video` 的勾选清单），带 `"preview": true` 预检：
+要在提交前先把费用交给用户确认时（如 `/video-workflow` 剪辑分支的勾选清单），带 `"preview": true` 预检：
 同一份准入，不入队，返回逐视频单元的预计费用与档位变化。用户确认后正式提交时原样带上预检给出的
 `confirmed_request_durations`，不会再收到档位确认。
 
@@ -115,6 +115,8 @@ stale 产物照常可预览、可导出、可参与成片，服务端会复用�
 
 ## Prompt 构建
 
+比例由项目 `aspect_ratio` 决定，广告和短片默认 9:16，不在提示词里另设。正面描述目标画面、对白、环境声和动作音效，MiniMax 端会补充默认音画要求。避免在 `video_prompt` 用「增加、删除、去掉、修改、替换、改成、延长、续写」等祈使词，防止参考生视频被误判为已付费的视频编辑或延长任务。例如写「她穿着红色外套」。逐镜点明实际出镜角色、场景与动作，用资产图保持角色和道具一致。
+
 让 MCP 工具按生成模式构建 Prompt：
 
 - 分镜视频不传首尾帧。已有分镜参考图时按时间段绑定；否则首镜、换场景或换出镜人物时使用可用资产图。同场同人不重复补图；保留用户已移除的参考图设置。
@@ -123,6 +125,11 @@ stale 产物照常可预览、可导出、可参与成片，服务端会复用�
 - 自动应用音频开关、角色发声归属与负面 Prompt 规则。
 
 ## 生成前检查
+
+- 广告参考生视频首次生成前，有 `product_sheet` 时请用户确认与真品一致，只有原图时可继续。广告分镜视频用已通过商品保真审核的分镜参考图，不另外叠加商品图。
+- 参考图含清晰人脸时，先提醒用户部分供应商可能拒绝。可用手部、背影、剪影、商品特写或空镜表达氛围。审核失败时按[供应商素材库规则](../../generate-assets/references/asset-generation.md#供应商素材库)向用户说明，由用户决定是否调整取景或使用支持该素材的供应商。若人脸已在实际送出的商品原图或 `product_sheet` 中，请用户裁剪或更换原图后重新上传，单改分镜构图不会改变提交的参考图。
+- `reference_video` 按正文首次提及顺序解析参考图，资产有标准参考图时只用该图，否则用全部原图。同名依次归入商品、角色、场景、道具。`@[角色]{台词}` 表示角色发声，`{台词}` 表示无归属旁白。每单元只容纳一种发声归属或无人声，切换归属时拆成连续单元。
+- 若超槽位且 `repair=fuse_storyboard_references`，先为该分镜调用 `generate_storyboards` 并传 `fuse_for_video=true`，完成后重试。仍超限或 `repair=split_storyboard` 时按下文拆镜。
 
 按项目生成模式检查：
 

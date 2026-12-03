@@ -2197,7 +2197,7 @@ export default {
   'reference_unit_tier_reason_unresolved': '{{bucket}}模型能力无法解析',
   'reference_unit_split_title': '声明引用与可用参考图不一致，修复引用后才能生成',
   'reference_unit_repair_agent': '交给 Agent 修复',
-  'reference_script_plan_repair_agent_prefill': '请直接修复第 {{episode}} 集脚本规划中第 {{position}} 个视频单元（{{unit}}）的引用约束。缺图资产：{{unavailable}}。未登记引用：{{unregistered}}。先检查项目资产及实际可用图片；缺图时按 generate-assets 流程补齐并等待完成。仍有未登记引用时，只修改该视频单元的正文引用，选择合适的已登记资产；保留剧情、动作和台词。通过对应工具写回后，重新读取视频单元能力并确认约束已解除。',
+  'reference_script_plan_repair_agent_prefill': '请直接修复第 {{episode}} 集脚本规划中第 {{position}} 个视频单元（{{unit}}）的引用约束。缺图资产：{{unavailable}}。未登记引用：{{unregistered}}。先检查项目资产及实际可用图片。缺图时按 generate-assets 的资产图分支补齐并等待完成。仍有未登记引用时，只修改该视频单元的正文引用，选择合适的已登记资产，保留剧情、动作和台词。通过对应工具写回后，重新读取视频单元能力并确认约束已解除。',
   'reference_unit_bucket_changed': '本单元将按{{hydrated}}执行，而非声明的{{declared}}',
   'reference_unit_unavailable_references': '引用的资产缺图：{{names}}',
   'reference_unit_unregistered_references': '未登记的引用：{{names}}',
@@ -2650,12 +2650,9 @@ export default {
   // Skill display names (single source of truth: agent/profile/.claude/skills/*/SKILL.md
   // 中 user-invocable: true 的 skill；tests/test_frontend_skill_i18n.py 校验三语齐全)
   'skill_name_video_workflow': '视频创作工作流',
-  'skill_name_generate_storyboard': '生成参考图',
-  'skill_name_generate_grid': '生成多宫格参考图',
   'skill_name_generate_video': '生成视频',
-  'skill_name_generate_narration_audio': '生成旁白配音',
-  'skill_name_generate_assets': '生成资产图',
-  'skill_name_edit_video': '剪辑视频',
+  'skill_name_generate_assets': '生成图像素材',
+  'skill_name_h3_prompt_writing': 'MiniMax H3 提示词',
   'skill_name_adapt_custom_endpoint': '适配自定义调用端点',
   'open_assistant_panel': '展开 Agent 面板',
   'resize_assistant_panel': '调整 Agent 面板宽度（双击恢复默认）',

@@ -12,6 +12,18 @@ from pathlib import Path
 
 from lib.infra.env_init import PROJECT_ROOT
 
+SKILL_AGENT_PATHS = {
+    name: f".claude/skills/{skill}/agents/{name}.md"
+    for skill, names in (
+        ("generate-script", (
+            "create-episode-script", "normalize-drama-script", "split-narration-segments", "split-reference-video-units",
+        )),
+        ("generate-assets", ("generate-assets", "review-images")),
+        ("video-workflow", ("review-footage",)),
+    )
+    for name in names
+}
+
 
 def agent_profile_dir() -> Path:
     override = os.getenv("JULING_PROFILE_DIR", "").strip()

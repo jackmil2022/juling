@@ -1,10 +1,20 @@
 ---
 name: generate-assets
-description: 生成角色、场景、道具或商品的资产图。为新资产出参考图或补缺 `*_sheet` 时使用；传 `--type=character|scene|prop|product` 指定类型，省略则扫描所有缺图资产并按类型分发。
+description: 生成、补齐、重做、局部编辑或审阅资产图、分镜参考图和宫格参考图，也可生成角色参考音频或管理供应商素材库。资产图可传 `--type=character|scene|prop|product` 指定类型。仅在开启 `grid_storyboard` 的解说或剧情参考图生视频项目中使用宫格，经用户审阅同意后才切分。
 ---
 
-# 生成资产图
+# 生成图像素材
 
-执行前，用 Read 读取[操作正文：资产生成、描述指南、输出布局、审图与质量检查](references/asset-generation.md)（项目内 `.claude/skills/generate-assets/references/asset-generation.md`）。
+执行前，用 Read 按请求读取对应正文。路径相对于项目内的 `.claude/skills/generate-assets/`。
 
-为已选 MiniMax H3 Image 模型编写或重写提示词时，先读取 [H3 Image 提示词技能](../h3-image-prompt-writing/SKILL.md)。
+| 分支 | 请求 | 操作正文 |
+|---|---|---|
+| 资产图 | 新建、补齐、修复或审阅角色、场景、道具和商品资产图，或生成角色参考音频。指定 `--type` 时只处理该类型，省略时按请求范围处理缺图资产。 | [资产描述、布局、生成与审图](references/asset-generation.md) |
+| 分镜参考图 | 逐张生成、补齐、重做、编辑或预览分镜参考图，检查画面连续性。 | [分镜参考图生成与审图](references/storyboard-generation.md) |
+| 宫格参考图 | 自动按 `segment_break` 分组，选择联合图档位，生成和审阅链式过渡帧。用户明确同意后才切分。 | [宫格生成、审阅与切分](references/grid-generation.md) |
+
+用户直接调用本技能且未指定任务时，默认扫描所有缺失的资产图并按类型处理。分镜参考图或宫格需要由用户请求或当前工作流选定。已确认使用 MiniMax H3 Image 且需要编写或重写提示词时，读取 [H3 提示词技能的图像分支](../h3-prompt-writing/SKILL.md)。
+
+操作供应商素材库或处理参考图审核拒绝时，读取[素材库规则](references/asset-generation.md#供应商素材库)。局部修改用 `edit_images`，保留原有 `description` 和 `image_prompt`。改变整体构图或修改描述、提示词后重做时，使用对应的生成工具。
+
+批量生成可按工作流计划派发 `generate-assets`，资产图和分镜参考图的只读审核派发 `review-images`。后端从本技能的 `agents/` 读取并注册这两个子智能体。[生成结果约定](references/generation-results.md)说明各生成工具的逐条目结果、阻断原因和后续动作。

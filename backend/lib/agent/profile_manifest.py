@@ -1,7 +1,7 @@
 """Profile manifest materialization system.
 
-把 agent/profile/.claude/ 和 CLAUDE.md 物化到各项目 {project}/.claude/ +
-CLAUDE.md。manifest + sha256 区分三种状态：未改的内置 skill / 用户修改 / 用户主动删除。
+将内置 agent/profile/.claude/ 同步到项目的 .claude/。可选的 CLAUDE.md 仍纳入同步，
+以兼容旧配置和项目定制。manifest 与 sha256 区分未改内置文件、用户修改和用户主动删除。
 
 manifest 落在 ``{project_dir}/.juling_profile_manifest.json``（项目根，跨 .claude
 和顶层 CLAUDE.md 一并管理）。schema 版本化，``profile_id`` 不匹配等价于 reset。
@@ -18,6 +18,7 @@ import errno
 import json
 import logging
 import os
+import posixpath
 import shutil
 import tempfile
 import time
@@ -28,8 +29,10 @@ from typing import Literal, cast
 
 import portalocker
 
+from lib.agent.agent_profile import SKILL_AGENT_PATHS
 from lib.artifacts.formal_write import project_metadata_lock
 from lib.infra.content_digest import sha256_file
+from lib.infra.json_io import atomic_write_bytes
 from lib.infra.legacy_compat import LEGACY_PROFILE_ID
 from lib.infra.path_safety import PathTraversalError, safe_join
 from lib.project import project_trash
@@ -45,6 +48,13 @@ LOCK_TIMEOUT_SECONDS = 10
 # profile 端要物化的两个根：``.claude/**`` 目录树 + 顶层 ``CLAUDE.md``
 _PROFILE_TREE_ROOT = ".claude"
 _PROFILE_TOP_FILE = "CLAUDE.md"
+_RETIRED_SKILL_INDEX = ".claude/skills/SKILL.md"
+_LEGACY_AGENT_PATHS = {f".claude/agents/{name}.md": path for name, path in SKILL_AGENT_PATHS.items()}
+_MOVED_REFERENCES = {
+    ".claude/references/generation-modes.md": ".claude/skills/generate-script/references/generation-modes.md",
+    ".claude/references/generation-results.md": ".claude/skills/generate-assets/references/generation-results.md",
+    ".claude/references/workflow-plan.md": ".claude/skills/video-workflow/references/workflow-plan.md",
+}
 
 
 class ProfileMissingError(RuntimeError):
@@ -121,12 +131,12 @@ def resolve_profile_files_for_mode(
 ) -> dict[str, str]:
     """把 profile 端文件树投影成 ``{logical_rel: source_rel}`` 映射。
 
-    通用文件：logical_rel == source_rel。
-    变体文件：仅保留匹配 ``content_mode`` 的一份，logical_rel 去掉 ``.<mode>`` 后缀。
+    通用文件沿用源路径。变体文件仅保留当前模式，目标路径去掉 ``.<mode>`` 后缀。
+    子智能体部署到所属技能目录。旧版内置角色源文件也同步到相同位置。
 
     Raises:
         ValueError: content_mode 不在 ``VALID_CONTENT_MODES``
-        ProfileMisconfiguredError: 任一变体配对缺失 / 通用+变体并存
+        ProfileMisconfiguredError: 变体不完整、通用文件与变体并存或子智能体路径冲突
     """
     if content_mode not in VALID_CONTENT_MODES:
         raise ValueError(f"content_mode must be one of {VALID_CONTENT_MODES}, got {content_mode!r}")
@@ -138,10 +148,17 @@ def resolve_profile_files_for_mode(
     commons: dict[str, str] = {}
     for src in profile_files:
         logical, mode = _parse_variant_suffix(src)
+        logical = _LEGACY_AGENT_PATHS.get(logical, logical)
+
         if mode is None:
-            commons[logical] = src
+            destinations, key = commons, logical
         else:
-            variants.setdefault(logical, {})[mode] = src
+            destinations, key = variants.setdefault(logical, {}), mode
+        if key in destinations:
+            raise ProfileMisconfiguredError(
+                f"目标路径 {logical!r} 同时对应 {destinations[key]!r} 和 {src!r}"
+            )
+        destinations[key] = src
 
     # 校验 1：通用 + 变体互斥
     collisions = set(commons) & set(variants)
@@ -646,6 +663,15 @@ def _apply_decision(
                 stats["skipped"] += 1
         case (False, True, "active"):
             if d_hash == m_hash:
+                if rel == _RETIRED_SKILL_INDEX:
+                    # 自定义项目指令若仍引用旧索引，就保留它，直到项目改用新入口。
+                    instructions = _ensure_dest_within(project_dir, _PROFILE_TOP_FILE)
+                    try:
+                        if _RETIRED_SKILL_INDEX.encode() in instructions.read_bytes():
+                            stats["skipped"] += 1
+                            return
+                    except FileNotFoundError:
+                        pass
                 # #7 profile 上游删，用户未改 → 物化时删除 D + tombstone
                 _safe_unlink_if_file(d)
                 manifest.entries[rel] = _tombstone_entry()
@@ -700,6 +726,149 @@ def _apply_decision(
 # ---------- 公开 API ----------
 
 
+def _customized_retired_skills(
+    project_dir: Path,
+    mapping: dict[str, str],
+    dest_files: set[str],
+    entries: dict[str, dict],
+) -> set[str]:
+    """找出项目仍有定制内容的已退役技能目录，用于保护入口依赖的正文和脚本。"""
+    retired = {
+        rel.rsplit("/", 1)[0]
+        for rel in dest_files
+        if rel.startswith(".claude/skills/")
+        and rel.endswith("/SKILL.md")
+        and rel.count("/") == 3
+        and rel not in mapping
+        and entries.get(rel, {}).get("source") == "profile"
+    }
+    if not retired:
+        return set()
+
+    customized: set[str] = set()
+    for rel in dest_files:
+        skill_dir = "/".join(rel.split("/", 3)[:3])
+        if skill_dir not in retired or skill_dir in customized:
+            continue
+        try:
+            if sha256_file(_ensure_dest_within(project_dir, rel)) != entries.get(rel, {}).get("sha256"):
+                customized.add(skill_dir)
+        except (OSError, ValueError):
+            # 遇到暂时读不到的资源时，保留相关文件供项目继续同步或恢复。
+            customized.add(skill_dir)
+    return customized
+
+
+def _migrate_skill_agents(
+    project_dir: Path, moved: dict[str, str], dest_files: set[str], manifest: Manifest
+) -> None:
+    """迁移定义与清单基线。新位置若已有配置，以新位置为准，冲突的旧定义进回收站。"""
+    entries = manifest.entries
+    for old_rel, new_rel in moved.items():
+        old_entry = entries.get(old_rel)
+        if old_rel not in dest_files and old_entry is None:
+            continue
+        if old_rel in dest_files:
+            _ensure_dest_within(project_dir, old_rel)
+            _ensure_dest_within(project_dir, new_rel)
+            old_path, new_path = project_dir / old_rel, project_dir / new_rel
+            if new_rel not in dest_files and new_rel not in entries:
+                if new_path.exists() or new_path.is_symlink() or old_path.is_symlink():
+                    raise ValueError(f"无法迁移子智能体 {old_rel!r} 到 {new_rel!r}")
+                new_path.parent.mkdir(parents=True, exist_ok=True)
+                old_path.replace(new_path)
+                dest_files.add(new_rel)
+            elif (new_rel in dest_files and sha256_file(old_path) == sha256_file(new_path)) or (
+                old_entry is not None and sha256_file(old_path) == old_entry.get("sha256")
+            ):
+                _safe_unlink_if_file(old_path)
+            else:
+                with project_metadata_lock(project_dir):
+                    project_trash.record_deletion(
+                        project_dir, {"kind": "agent_profile", "path": _PROFILE_TREE_ROOT}, [old_rel]
+                    )
+            dest_files.discard(old_rel)
+        if new_rel not in entries and old_entry is not None:
+            if new_rel not in dest_files:
+                entries[new_rel] = _tombstone_entry()
+            elif old_entry.get("source") == "profile":
+                entries[new_rel] = old_entry
+        entries.pop(old_rel, None)
+
+    # 只清理空目录，保留项目独有角色。
+    with contextlib.suppress(OSError):
+        (project_dir / _PROFILE_TREE_ROOT / "agents").rmdir()
+
+
+def _prepare_moved_references(
+    project_dir: Path,
+    moved: dict[str, str],
+    dest_files: set[str],
+    manifest: Manifest,
+    stats: dict,
+) -> set[str]:
+    """继承旧参考文档的定制和主动删除，保留定制提示词仍引用的旧路径。"""
+    entries = manifest.entries
+    old_files = moved.keys() & dest_files
+    protected: set[str] = set()
+    for old_rel, new_rel in moved.items():
+        if new_rel in dest_files or new_rel in entries:
+            continue
+        entry = entries.get(old_rel)
+        if old_rel not in old_files:
+            if entry is not None:
+                entries[new_rel] = _tombstone_entry()
+            continue
+        try:
+            old_path = _ensure_dest_within(project_dir, old_rel)
+            if entry is not None and sha256_file(old_path) == entry.get("sha256"):
+                continue  # 未改的文件由正常同步下发当前版本。
+            _ensure_dest_within(project_dir, new_rel)
+            new_path = project_dir / new_rel
+            if new_path.is_symlink():
+                raise ValueError(f"参考文档目标是符号链接：{new_rel!r}")
+            content = old_path.read_bytes()
+            # 定制正文原件留在原处。新副本中的内置链接改为相对新位置的路径。
+            for old_target, new_target in moved.items():
+                name = PurePosixPath(old_target).name
+                target = posixpath.relpath(new_target, posixpath.dirname(new_rel))
+                for suffix in (")", "#", " "):
+                    content = content.replace(f"]({name}{suffix}".encode(), f"]({target}{suffix}".encode())
+                content = content.replace(old_target.encode(), new_target.encode())
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(new_path, content)
+            dest_files.add(new_rel)
+            stats["created"] += 1
+            if entry is not None and entry.get("source") == "profile":
+                entries[new_rel] = entry.copy()
+        except (OSError, ValueError) as exc:
+            logger.warning("项目配置同步未能迁移参考文档 %s：%s", old_rel, exc)
+            stats["errors"] += 1
+            protected.update((old_rel, new_rel))
+
+    if old_files:
+        # 旧定制正文可能仍互相链接。存在旧链接时一起保留可用的旧参考文档。
+        for rel in dest_files:
+            if not rel.endswith(".md"):
+                continue
+            try:
+                path = _ensure_dest_within(project_dir, rel)
+                if sha256_file(path) == entries.get(rel, {}).get("sha256"):
+                    continue
+                content = path.read_bytes()
+                if any(
+                    old.encode() in content
+                    or f"../../../references/{PurePosixPath(old).name}".encode() in content
+                    or (rel in old_files and f"]({PurePosixPath(old).name}".encode() in content)
+                    for old in moved
+                ):
+                    protected.update(old_files)
+                    break
+            except (OSError, ValueError):
+                protected.update(old_files)
+    return protected
+
+
 def sync_profile_to_project(
     profile_dir: Path,
     project_dir: Path,
@@ -711,7 +880,7 @@ def sync_profile_to_project(
         ProfileMissingError: profile 目录不存在
         ProfileEmptyError: profile 目录无可物化文件
         ProfileMisconfiguredError: 变体文件配置违规
-        ValueError: content_mode 非 narration/drama
+        ValueError: content_mode 非 ad、drama 或 narration
     """
     if not profile_dir.exists():
         raise ProfileMissingError(f"Profile dir not found: {profile_dir}")
@@ -723,9 +892,13 @@ def sync_profile_to_project(
 
     with _project_lock(project_dir):
         loaded = load_manifest(project_dir)
+        moved_agents = {old: new for old, new in _LEGACY_AGENT_PATHS.items() if new in mapping}
         if loaded is None:
-            return _full_reset_from_profile(profile_dir, project_dir, mapping, content_mode=content_mode)
-        manifest, original_bytes = loaded
+            if (project_dir / _PROFILE_TREE_ROOT).is_symlink():
+                return _full_reset_from_profile(profile_dir, project_dir, mapping, content_mode=content_mode)
+            manifest, original_bytes = Manifest.empty(), None
+        else:
+            manifest, original_bytes = loaded
 
         # mode_status 判定：missing(None)=needs_migration，存在但不匹配=mismatch → reset
         if manifest.content_mode is not None and manifest.content_mode != content_mode:
@@ -739,14 +912,40 @@ def sync_profile_to_project(
 
         stats = _new_stats()
         dest_files = enumerate_dest_files(project_dir)
+        if loaded is None and dest_files.isdisjoint(moved_agents.keys() | set(moved_agents.values())):
+            return _full_reset_from_profile(profile_dir, project_dir, mapping, content_mode=content_mode)
+        # 老项目没有可用基线时，仍保留已有的角色定制。
+        _migrate_skill_agents(project_dir, moved_agents, dest_files, manifest)
+        customized_skills = _customized_retired_skills(project_dir, mapping, dest_files, manifest.entries)
+        moved_references = {old: new for old, new in _MOVED_REFERENCES.items() if new in mapping and old not in mapping}
+        protected_paths = _prepare_moved_references(project_dir, moved_references, dest_files, manifest, stats)
         all_keys = mapping.keys() | dest_files | manifest.entries.keys()
+        retired_paths = moved_references.keys() | {_RETIRED_SKILL_INDEX}
 
-        for rel in sorted(all_keys):
+        # 先同步新参考文档和项目指令，再处理旧参考文档及索引。
+        for rel in sorted(all_keys, key=lambda rel: (rel in retired_paths, rel)):
+            new_rel = moved_references.get(rel)
+            if rel in protected_paths or (
+                new_rel is not None and new_rel not in manifest.entries and new_rel not in dest_files
+            ):
+                stats["skipped"] += 1
+                continue
             p_exists = rel in mapping
             d_exists = rel in dest_files
             m = manifest.entries.get(rel)
             try:
                 _ensure_dest_within(project_dir, rel)
+                if (
+                    not p_exists
+                    and d_exists
+                    and m is not None
+                    and m.get("source") == "profile"
+                    and customized_skills
+                    and "/".join(rel.split("/", 3)[:3]) in customized_skills
+                ):
+                    stats["orphaned"] += 1
+                    stats["skipped"] += 1
+                    continue
                 _apply_decision(
                     profile_dir,
                     project_dir,
@@ -776,12 +975,10 @@ def get_profile_status(
     project_dir: Path,
     content_mode: ContentMode,
 ) -> dict[str, object]:
-    """Return project-local files that a full built-in reset would discard.
+    """列出完全恢复内置配置时会被覆盖或移除的项目定制。
 
-    A customization is a tracked file whose content differs from its recorded
-    built-in baseline, a user deletion of a currently shipped file, or a
-    project-only profile file. Unmodified files removed upstream are not
-    customizations and are pruned by normal sync.
+    定制包括偏离内置基线的文件、用户删除的当前内置文件，以及项目独有文件。
+    常规同步会将已退役技能的定制文件与配套资源一起保留。
     """
     if not profile_dir.exists():
         raise ProfileMissingError(f"Profile dir not found: {profile_dir}")
@@ -846,7 +1043,11 @@ def force_resync_profile(
     if not mapping:
         raise ProfileEmptyError(f"Profile dir empty, likely deploy misconfig: {profile_dir}")
 
-    target = {_normalize_profile_rel_path(rel) for rel in paths} if paths is not None else set(mapping)
+    target = (
+        {_LEGACY_AGENT_PATHS.get(rel, rel) for rel in map(_normalize_profile_rel_path, paths)}
+        if paths is not None
+        else set(mapping)
+    )
 
     project_dir.mkdir(parents=True, exist_ok=True)
 

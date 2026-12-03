@@ -222,13 +222,46 @@ class _QueuedMessageSettled:
     """CLI 报告时有立即发送的消息尚未被接纳：这次丢弃来自被它打断的那一轮。"""
 
 
+_MERGED_SKILL_COMMANDS = {
+    "/generate-storyboard": "/generate-assets 请使用分镜参考图分支。",
+    "/generate-grid": "/generate-assets 请使用宫格参考图分支。",
+    "/h3-image-prompt-writing": "/h3-prompt-writing 请使用图像分支。",
+}
+
+
+def _resolve_skill_command(text: str, project_dir: Path | None) -> str:
+    command_text = text.lstrip()
+    if not command_text.startswith("/"):
+        return text
+    parts = command_text.split(maxsplit=1)
+    if (replacement := _MERGED_SKILL_COMMANDS.get(parts[0])) is None:
+        return text
+    if project_dir is not None and (project_dir / ".claude" / "skills" / parts[0][1:] / "SKILL.md").is_file():
+        return text
+    return f"{replacement}\n{parts[1]}" if len(parts) == 2 else replacement
+
+
 def _user_message_frame(
-    content: str | list[dict[str, Any]], cli_uuid: str, *, priority: Literal["now"] | None = None
+    content: str | list[dict[str, Any]],
+    cli_uuid: str,
+    *,
+    project_dir: Path | None = None,
+    priority: Literal["now"] | None = None,
 ) -> dict[str, Any]:
     """送入 CLI 的用户消息帧。带 uuid 的消息才会有 ``command_lifecycle`` 帧，回放也保留这个 uuid。
 
     ``priority="now"`` 让 CLI 打断当前轮先处理这条消息（立即发送）。
     """
+    # 仅转换送往 CLI 的消息，队列与事件日志保留用户原文。
+    if isinstance(content, str):
+        content = _resolve_skill_command(content, project_dir)
+    else:
+        for index, block in enumerate(content):
+            if block.get("type") == "text" and isinstance(text := block.get("text"), str):
+                resolved = _resolve_skill_command(text, project_dir)
+                if resolved != text:
+                    content = [*content[:index], {**block, "text": resolved}, *content[index + 1 :]]
+                break
     frame: dict[str, Any] = {
         "type": "user",
         "message": {"role": "user", "content": content},
@@ -984,7 +1017,9 @@ class SessionManager:
         managed.turn_usage_recorded = False
 
         try:
-            await managed.send_query(_user_message_frame(content, cli_uuid))
+            await managed.send_query(
+                _user_message_frame(content, cli_uuid, project_dir=self.layout.projects_dir / project_name)
+            )
         except Exception as exc:
             sdk_stderr = startup_stderr.render()
             startup_error = _make_agent_startup_error(
@@ -1431,7 +1466,13 @@ class SessionManager:
                 raise RuntimeError("session evicted while the message was being delivered")
             delivering = True
             await managed.send_query(
-                _user_message_frame(queued.content, cli_uuid, priority=priority), sdk_session_id=session_id
+                _user_message_frame(
+                    queued.content,
+                    cli_uuid,
+                    project_dir=self.layout.projects_dir / managed.project_name,
+                    priority=priority,
+                ),
+                sdk_session_id=session_id,
             )
         except Exception as exc:
             logger.error("会话消息处理失败: %s", redact_diagnostic_text(exc))

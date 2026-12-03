@@ -1,10 +1,12 @@
-# generate-script
+# 编写剧本提示词
 
 Agent 直接补写既有分镜的视觉层、修复已保存的草稿。参考生视频单元、显式重写与广告整稿走下文的后端文本工具。
 
-为已确认使用 MiniMax H3 的任务编写或重写提示词时，先读取对应技能：[H3 Image](../../h3-image-prompt-writing/SKILL.md)或 [H3 视频](../../h3-prompt-writing/SKILL.md)。视频端点和能力通过 `get_video_capabilities` 确认。Agent 直接编写时结合技能与预览规则。走后端文本工具时，把与本集和实际参考素材相关的写法提炼进 `instructions`，保留用户附加要求和剧灵输出契约。
+为已确认使用 MiniMax H3 的任务编写或重写提示词时，先读取 [H3 提示词技能](../../h3-prompt-writing/SKILL.md)的图像或视频分支。视频端点和能力通过 `get_video_capabilities` 确认。Agent 直接编写时结合技能与预览规则。走后端文本工具时，把与本集和实际参考素材相关的写法提炼进 `instructions`，保留用户附加要求和剧灵输出契约。
 
 ## 心声与画外音
+
+解说分镜的 `novel_text` 逐字保留源文中可听见的旁白、解说与台词，整段由画外音朗读。`video_prompt.dialogue` 始终留空，混合发声的分镜须重新规划才能生成。需要保持外形的出镜人物即使无台词也须登记并绑定。剧情按本集 `source_kind` 处理。小说可改编，成品剧本保留作者的剧情与对白，只补制作信息。
 
 - 只在原文或上下文能明确确定心理主体时，才把叙述判断为某角色的内心独白；同场出现、语法人称或镜头靠近角色本身不足以证明归属。归属不明时保留原有画外音，不猜角色。
 - 保留心声原句，不改写成角色实际说出口的台词。MiniMax H3 提示词需表达为该角色的内心想法以画外音响起，并明确角色嘴唇闭合；格式见 [H3 视频技能](../../h3-prompt-writing/references/authoring.md)。
@@ -120,4 +122,10 @@ MCP 工具内部通过 `ScriptGenerator` 完成以下步骤：
 
 打印将发送给文本模型的完整 prompt 文本，不调用 API、不写文件。用于检查 prompt 质量和长度。
 
-> 两种生成模式（storyboard / reference_video）在 narration / drama 下的数据路径、脚本规划子智能体、schema 选择详见 `.claude/references/generation-modes.md`；ad 的路径见项目 `CLAUDE.md`（源文件 `CLAUDE.ad.md`）。
+> 模式矩阵和数据路径见 [生成模式](generation-modes.md)，广告的执行顺序见项目内 `.claude/skills/video-workflow/references/workflow.md`。
+
+## 修改正式剧本
+
+先调用 `get_episode_script` 读取正文和版本，把该版本原样传给 `patch_episode_script` 的 `base_revision`。按顺序提交 `operations[]`（`update`、`insert`、`move`、`remove`、`split`）。整批预检后原子提交。失败根据 `operation_index` 和字段位置修正，版本冲突先重读。改分集标题用 `patch_episode_meta`。
+
+内容确认后，正式脚本是唯一依据，脚本规划只读。修改剧情台词、解说旁白、单元正文或对应原文均走正式脚本，对应原文须是本集源文的逐字子串。仅在整集重做时重跑脚本规划，覆盖前须向用户转述服务端丢失清单并取得同意。改动 `image_prompt` 或 `video_prompt` 后，旧图和旧视频仍有效。同步更新画面时按生成确认规则调用对应技能，避免保留与新提示词不符的画面。

@@ -19,7 +19,7 @@
 每个 entry 以 name 为键 upsert：name 不存在则新增、存在则合并改字段。**修订已有资产描述需用户显式
 意图驱动**（避免静默覆盖人工编辑过的字段）。本集新出现的资产由脚本规划带出、内容确认时登记，不需要在这里预先写入。
 
-撰写或补全角色、道具设定时，从 [generate-assets](../../generate-assets/SKILL.md) 读取相应资产的描述指南与输出布局；入口仅为索引时，按链接读取正文。
+撰写或补全角色、道具设定时，读取[资产图正文](../../generate-assets/references/asset-generation.md)中相应资产的描述指南和输出布局。
 角色在 `description` 写明性别、年龄与独立的面部特写段，另填可供 TTS 使用的 `voice_style`。
 立体道具在 `description` 写清长宽厚比例、六面结构及四格分别看见的表面和部件。
 修订已有资产时根据剧本、已确认的设定和参考图补全缺项，保留已有辨识特征。写入后核对对应字段。
@@ -78,6 +78,8 @@ description）时不落盘并返回 `is_error: true`。
 
 ## 查视频模型能力
 
+开始写剧本前查询实际端点。新条目优先取剧情和参考槽位允许的接近 20 秒的连续片段，具体档位见下文和[生成模式](../../generate-script/references/generation-modes.md)。
+
 通过 MCP 工具查询（项目名由 session 绑定，无需传参）：
 
 ```text
@@ -94,8 +96,24 @@ mcp__juling__get_video_capabilities({})
 
 - `storyboard`（含 ad）：分镜取分镜路线可用的模型档位。`supported_durations` 是声明全集；按当前分辨率等条件收窄后的申请档位见 `duration_constraints.allowed`，剧本生成另受服务端 schema 限制。
 - `reference_video` + narration / drama：按该单元的 `reference_unit_durations` 生效档位选时长。
-- `reference_video` + ad：单元编排时长取剧本模型允许的正整数，不按供应商档位重排；视频生成预检再投影到申请档位。详见 [广告工作流](../../video-workflow/SKILL.md) 的「镜头时长约束」；入口仅为索引时读正文。
+  `*_endpoint_fixed` 和 `*_endpoint_fixed_reason` 表示固定时长，空档位合法，此时规划时长仅作内部基准。`.without_references` 为 `null` 时按同对象的 `problem` 修复图生视频端点配置，勿借用主桶档位。正文 `@` 引用仅用于估计新单元是否带图，已有单元以 `units` 的实际可用参考图为准。
+- `reference_video` + ad：新单元编排时长取 4–20 秒的整数，不按供应商档位重排，由生成预检投影到申请档位。广告两条路线均按 `target_duration` 规划总时长。
 
-满足硬约束后，先考虑 `episode_target_duration` / `default_duration` 偏好：前者是本集总时长的软目标，据它决定拆多少个；后者非 null 时作单个单元的默认值。再按内容需要取时长；narration / drama 的长句或复杂画面可选更长时长。装不下时重拆视频单元，不突破时长限制。
+剧情与解说按非 `null` 的 `episode_target_duration` 规划本集条目数，`default_duration` 作为编排偏好。未设置 `episode_target_units` 时，以 `plan_episodes` 返回的核对材料及其来源作为原文体量的折算依据。总时长和原文体量都是软目标，内容不足少拆，确需超出时提示并继续。单条内容装不下时重新拆分，遵守服务端档位约束。
+
+## 项目数据与原文
+
+资产完整定义存于 `project.json`，剧本按名称引用。`episodes[].episode` 是集 ID，只分配、不复用。`episodes[]` 的排列是播出顺序。广告固定为第 1 集。工具参数使用集 ID 或条目 ID，对用户用播出位置、标题及分镜或视频单元的位置。项目摘要中的 `item_count`、`status` 和产物计数都是读取时计算。剧本保存时同步集 ID、标题和 `script_file`。
+
+剧情与解说以 `episodes` 为分集账本。`source_origin` 分为 `whole_source`、`own` 和 `none`。切出集的 `source_range` 记录原文范围，跨文件的终点文件写在 `end_file`。`hook` 是集尾钩子，`ledger_status` 可为 `planned`、`consumed` 或 `stale`，剧情另有 `outline`。整本源文按 `whole_source_files` 顺序排列，分集从最后一个切出集末尾接续。`source_kind` 取自带原文的集或切出集所在范围的起点文件，缺失按 `novel`。
+
+`source/` 内未登记的文件不参与规划。切出集的 `source/episode_{集 ID}.txt` 由账本派生，禁止手工编辑或重命名。用户拆好的分集用 `upload_source`（`role=episode`）逐集登记，保持原分集、名称和顺序。新增和整文件覆盖用 `upload_source`，覆盖传 `on_conflict=replace`。局部修订用 `edit_source_text`。整本原文修改可能重新映射切出集。工具返回受影响集清单和 `revision` 时，先向用户说明影响并取得明确确认，再带原 `revision` 重试。删除、调序已登记的整本源文件，或在剧灵外修改原文后更新账本，由用户在「分集」视图操作。
+
+## 项目回收站
+
+- 用户明确请求删除未引用文件或非当前历史版本时，用 `delete_project_file` 移入回收站，保留 30 天。若被引用，引导用户在所属界面处理。
+- 找回内容先用 `list_trash_records` 列出记录，经用户确认再用 `restore_trash_record` 恢复。恢复只新增，不覆盖现有文件。正式剧本覆盖或 `remove` 移除的旧条目及其媒体、合并资产时并入的旧资产及版本、`on_conflict=replace` 换下的源文件，均可从回收站找回。
+- 原名被占用时恢复会改名，分镜与视频单元一律分配新编号。后续工具使用回执中的新名或编号，向用户转述时用资产名和条目位置。资产合并时已改写的引用不会因恢复而改回。
+- `degraded=true` 表示仅恢复部分文件。告知已恢复的文件与 `download_only` 中仅可下载的结构文件，引导至「文件」视图。清空回收站和彻底删除由用户在该视图操作，Agent 不代劳，也不直接调用 HTTP 接口。
 
 **错误**：项目未找到或模型能力无法解析时返回 `is_error: true`，文本中包含原因。

@@ -1000,12 +1000,8 @@ class AssistantService:
     # those keys so adding a user-invocable skill without translations fails CI.
     _SKILL_ICONS: ClassVar[dict[str, str]] = {
         "video-workflow": "clapperboard",
-        "generate-storyboard": "images",
-        "generate-grid": "grid-2x2",
         "generate-video": "film",
-        "generate-narration-audio": "audio-lines",
-        "generate-assets": "users",
-        "edit-video": "scissors",
+        "generate-assets": "images",
     }
 
     def list_available_skills(self, project_name: str | None = None) -> list[dict[str, str]]:

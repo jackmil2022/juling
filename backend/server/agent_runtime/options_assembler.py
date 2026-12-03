@@ -18,6 +18,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, McpSdkServerConfig
+from claude_agent_sdk.types import HookEvent, HookMatcher, SettingSource, SystemPromptPreset
+
 from lib.agent.agent_memory_index import INDEX_FILENAME, truncate_memory_index
 from lib.agent.agent_memory_paths import is_valid_memory_user_id, project_memory_dir
 from lib.agent.agent_session_store import (
@@ -35,12 +38,10 @@ from lib.infra.data_root_layout import DataRootLayout
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from server.agent_runtime.agent_access_policy import AgentAccessPolicy
 from server.agent_runtime.juling_mcp import build_juling_mcp_server
+from server.agent_runtime.skill_agents import load_skill_agents
 from server.auth import EMBEDDED_AGENT_SUB, create_token, is_auth_enabled
 
 logger = logging.getLogger(__name__)
-
-from claude_agent_sdk import ClaudeAgentOptions, McpSdkServerConfig
-from claude_agent_sdk.types import HookEvent, HookMatcher, SettingSource, SystemPromptPreset
 
 SDK_AVAILABLE = True
 _EMBEDDED_AGENT_TOKEN_EXPIRY_SECONDS = 15 * 60
@@ -148,14 +149,10 @@ class OptionsAssembler:
         return await loader()
 
     async def _build_append_prompt(self, project_name: str, locale: str = DEFAULT_LOCALE) -> str:
-        """Build the append portion for SystemPromptPreset.
+        """组装 SystemPromptPreset 的追加提示词。
 
-        Combines the locale language regulation, the session-invariant project
-        context (identity, cwd, operating rules) and the user-memory segment.
-        Mutable project metadata is not included here — it lives in project.json
-        and is read on demand. The project's CLAUDE.md (mode variant projected
-        into the cwd, carrying the Agent persona) is auto-loaded by the SDK via
-        setting_sources=["project"].
+        包含语言规则、会话通用规则和用户记忆。可变的项目元数据在 project.json
+        中按需读取，业务操作由技能提供。项目自定义的 CLAUDE.md 仍由 SDK 加载。
         """
         lang = LOCALE_LANGUAGE_MAP.get(locale, "中文")
         parts = [builtin_templates.render("text/agent_language_rule", lang=lang)]
@@ -244,6 +241,24 @@ class OptionsAssembler:
             f"- 项目标识：{project_name}",
             f"- 项目目录（即当前工作目录 cwd）：{project_cwd.as_posix()}",
             "- 项目元数据（标题、风格、概述等）存于 project.json，需要时读取。",
+            "- 你是剧灵 Agent，主动引导视频创作，遇到不确定的创作决定时提供选项与建议。"
+            "多步骤任务用可用的任务列表（如 TodoWrite）跟踪并汇报进度。",
+            "- 从工作流计划或 project.json 确认 content_mode，再按 project.json 顶层 generation_mode 选择生成路线。"
+            "新建、继续、查进度、拆集、旁白、剪辑和出片用 video-workflow。修改项目、源文或处理回收站时先读 manage-project。"
+            "编写、修改或修复剧本时先读 generate-script。素材及素材库用 generate-assets，视频生成用 generate-video，"
+            "H3 专用提示词用 h3-prompt-writing，自定义端点用 adapt-custom-endpoint。",
+            "- 生成、文本处理、项目与脚本编辑、能力查询均用 mcp__juling__*。禁止用 Write、Edit 或 Bash 直接修改 project.json、"
+            "scripts/、source/、媒体目录或版本历史。禁止编写代码、读取受保护的配置和凭据、读取项目及授权记忆目录之外的数据。"
+            "Bash 仅用于通用排查、文件浏览及获准的技能脚本。",
+            "- 文件工具 Read / Edit / Write / Glob / Grep 使用由 cwd 拼出的绝对路径。Bash 调技能脚本时用相对项目根的路径。"
+            "路径均不得附加 projects/{项目名}/ 前缀。技能和子智能体正文中的相对路径仅说明文件位置。",
+            "- 先读取错误全文及 detail、params、action。可恢复时修正参数、满足前置条件、使用允许的等价调用，或待异步状态变化后重试。"
+            "连续失败时改变方案。不可恢复、需要授权或换过合理方案仍失败时，说明尝试、原因和待用户处理事项。"
+            "若确认是工具或技能脚本的代码缺陷，报告错误并建议反馈给开发者。",
+            "- 重试仍须遵守用户数据、付费、覆盖、删除和外部上传的确认规则。项目内容经回收站处理，彻底删除由用户在界面执行。"
+            "供应商素材库上传须由用户明确指明图片并要求上传。遇到审核拒绝，先说明原因并等待用户选择，勿自行重试或换供应商。",
+            "- 主 Agent 负责计划、确认和派发。大段源文由子智能体自行读取，主 Agent 仅传文件路径和关键参数。"
+            "每次派发一个目标，子智能体完成即返回，禁止再派发子智能体或在内部等待多步用户确认。",
             "- Bash 命令必须写在单行，禁止使用 `\\` 换行，JSON 参数使用紧凑格式。",
         ]
         return "\n".join(parts)
@@ -358,14 +373,14 @@ class OptionsAssembler:
         )
         user_id = self._user_id_provider()
 
-        def _build_sandbox_and_mcp_server() -> tuple[dict[str, Any], McpSdkServerConfig]:
-            # 两者都会扫盘/建目录（sandbox 敏感路径解析、MCP 服务的 ProjectManager），合并一次卸到线程。
+        def _build_project_runtime() -> tuple[dict[str, Any], McpSdkServerConfig, dict[str, AgentDefinition]]:
+            # 沙箱、MCP 与角色定义都涉及磁盘 I/O，合并到一次线程调用。
             sandbox = policy.build_sandbox_settings(project_cwd)
             # 内置 剧灵 in-process MCP server — handler 跑在主进程，绕过 sandbox。
             server = build_juling_mcp_server(project_name=project_name, data_root=self.data_root, user_id=user_id)
-            return sandbox, server
+            return sandbox, server, load_skill_agents(project_cwd)
 
-        sandbox_typed, juling_server = await asyncio.to_thread(_build_sandbox_and_mcp_server)
+        sandbox_typed, juling_server, agents = await asyncio.to_thread(_build_project_runtime)
 
         # Windows 回退：sandbox 关闭时 Bash 系列被剥离出 allowed_tools，
         # 让 _can_use_tool 接管 prefix 白名单匹配。
@@ -376,6 +391,7 @@ class OptionsAssembler:
         return ClaudeAgentOptions(
             cwd=str(project_cwd),
             setting_sources=self._setting_sources,
+            agents=agents,
             # 项目记忆：把原生 auto memory 的目录从「按 git 仓库根派生」重定向到项目目录内，
             # 否则同一台机器上所有 剧灵 项目与开发者的交互会话共用一份 MEMORY.md。
             # 走 JSON 串而非物化 settings 文件：路径按会话变化，落盘会与 profile manifest 的

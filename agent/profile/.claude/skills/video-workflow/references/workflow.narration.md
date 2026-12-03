@@ -6,7 +6,7 @@
 
 主 Agent 不读小说来判断剧情或选择分集点；分集边界交给 `plan_episodes`。为清理格式时只读取、编辑格式噪声，不做文学改写。
 
-步骤适用性看计划。参考图生视频（`storyboard`，含 `grid_storyboard` 宫格开关）与参考生视频（`reference_video`）的数据结构及 schema 差异见 [生成模式](../../../references/generation-modes.md)。
+步骤适用性看计划。参考图生视频（`storyboard`，含 `grid_storyboard` 宫格开关）与参考生视频（`reference_video`）的数据结构及 schema 差异见 [生成模式](../../generate-script/references/generation-modes.md)。
 
 ---
 
@@ -33,7 +33,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 进入工作流、收到「继续」「下一步」「查看进度」，或每次工具、子智能体完成后，调用 `mcp__juling__get_workflow_plan({})`。用户指定某集时，按播出位置或标题在 `episodes[]` 找到集 ID，传 `{"episode_id": X}`。
 
-仅凭 `plan.steps[]` 判断步骤适用性、`plan.next_action` 判断建议动作、`plan.status.operations` 判断操作准入。`plan.status` 已含完整快照（`project` / `target` / `content` / `operations` / `blockers` / `issues` / `gates` / `artifacts`），不用另查状态。字段、受控动作表、旁白交付、整批准入、四条状态轴及 stale 与历史规则见 [工作流计划](../../../references/workflow-plan.md)。
+仅凭 `plan.steps[]` 判断步骤适用性、`plan.next_action` 判断建议动作、`plan.status.operations` 判断操作准入。`plan.status` 已含完整快照（`project` / `target` / `content` / `operations` / `blockers` / `issues` / `gates` / `artifacts`），不用另查状态。字段、受控动作表、旁白交付、整批准入、四条状态轴及 stale 与历史规则见 [工作流计划](workflow-plan.md)。
 
 目标集 ID 取 `plan.status.target.episode`（下文路径与参数里的 N），把 `next_action.args` 与 `requested_ids` 原样带入对应动作。Read / Glob 只读取执行该动作所需的内容；不另建状态机，不用空资产 bucket、文件名、旧文件是否存在或对话记忆推翻计划。
 
@@ -86,7 +86,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 dispatch `next_action.args.preprocessor` 指名的子智能体，产出 `drafts/episode_{N}/` 下对应的 script_plan
 中间文件。**不要自己按 `generation_mode` × `content_mode` 反推该选谁**：服务端在同一张规则表上得出
 `preprocessor`，profile 侧再推一遍只会造出第二个真相源。各 script_plan 文件与 schema 的对应关系见
-`.claude/references/generation-modes.md`。
+`.claude/skills/generate-script/references/generation-modes.md`。
 
 dispatch prompt 通用参数：项目名称、项目路径、目标集的集 ID（`target.episode`）及其标题与播出位置、本集小说文件路径（`target.source`）；可选附加指令（用户对本次生成的要求等任何需带给子智能体的临时上下文，原文透传）。
 
@@ -142,9 +142,9 @@ dispatch `generate-assets` 子智能体：
   验证方式：按返回的 requested / succeeded / failed / blocked 逐 ID 汇报
 ```
 
-子智能体返回后，按 [generate-assets](../../generate-assets/SKILL.md) 的「审核检查点：审图」为生成成功的资产派发
+子智能体返回后，按[资产图正文](../../generate-assets/references/asset-generation.md)的「审核检查点：审图」为生成成功的资产派发
 `review-images` 审图，把生成摘要与审图报告一起展示给用户，再进入动作间确认；用户要处理的资产按该节执行。
-`blocked` 项的处理见 [workflow-plan](../../../references/workflow-plan.md) 的 `generate_asset_sheets` 行。
+`blocked` 项的处理见 [workflow-plan](workflow-plan.md) 的 `generate_asset_sheets` 行。
 
 ---
 
@@ -164,7 +164,7 @@ dispatch `generate-assets` 子智能体：
 
 `generate_storyboards` 把 `next_action.args` 与 `requested_ids` 原样传给子智能体；`generate_grid` 只传剧本文件名。
 
-子智能体返回后，按 [generate-storyboard](../../generate-storyboard/SKILL.md) 的「审核检查点：审图」为写入了参考图的分镜派发
+子智能体返回后，按[分镜参考图正文](../../generate-assets/references/storyboard-generation.md)的「审核检查点：审图」为写入了参考图的分镜派发
 `review-images` 审图（宫格在切分落格之后），把生成摘要与审图报告一起展示给用户，再进入动作间确认。
 
 > **宫格是两段式**：`generate_grid` 只产出联合图，参考图要经切分落格才会写入，所以在切分之前计划会继续
@@ -182,7 +182,7 @@ dispatch `generate-assets` 子智能体：
 入队前计划可能先交回 `confirm_request_duration`：整批准入判定要求确认申请档位。按
 `admission.confirmation.tiers[]` 逐档位展示涉及的视频单元与费用，取得确认后经
 `confirmed_request_durations` 带回下一次 `mcp__juling__get_workflow_plan`（见
-[workflow-plan](../../../references/workflow-plan.md)）。
+[workflow-plan](workflow-plan.md)）。
 
 只有 `plan.steps[].admission.decision == "admitted"` 才入队；`blocked` 或 `confirmation_required` 时
 **一个任务都不入队**。此时逐视频单元报告 `admission.units[]` 的 `unit_id`、`problems[].code`、原因与
@@ -223,7 +223,7 @@ TTS 配音项目（`plan.status.artifacts.audio.missing_ids` 非空）先按「�
 这一步就完成，之后工作流不会再回到这里补配音。
 
 再调 `mcp__juling__create_timeline({"from": "script", "episode": target.episode, "name": "完整版"})` 按脚本
-机械新建一条剪辑时间线，至少有一条剪辑时间线，这一步即完成。之后按 `edit-video` skill 在它上面剪辑，
+机械新建一条剪辑时间线，至少有一条剪辑时间线，这一步即完成。之后按[剪辑正文](timeline-editing.md)在它上面剪辑，
 只在用户要求时出成片或导出剪映草稿。
 
 ---

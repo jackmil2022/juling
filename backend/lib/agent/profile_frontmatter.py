@@ -20,14 +20,14 @@ class ProfileMetadata:
     user_invocable: bool = True
 
 
-def parse_profile_metadata(path: Path) -> ProfileMetadata:
-    """Parse validated YAML metadata from a Skill or Subagent Markdown file."""
+def read_profile_document(path: Path) -> tuple[dict[str, Any], str]:
+    """读取 Markdown 的 YAML 头部和正文。"""
     try:
         content = path.read_text(encoding="utf-8-sig")
     except UnicodeError as exc:
         raise FrontmatterError("frontmatter is not valid UTF-8") from exc
 
-    lines = content.splitlines()
+    lines = content.split("\n")
     if not lines or lines[0] != "---":
         raise FrontmatterError("frontmatter must start with a YAML delimiter")
     try:
@@ -41,7 +41,12 @@ def parse_profile_metadata(path: Path) -> ProfileMetadata:
         raise FrontmatterError(f"invalid YAML: {exc}") from exc
     if not isinstance(loaded, dict):
         raise FrontmatterError("frontmatter must be an object")
+    return loaded, "\n".join(lines[end + 1 :])
 
+
+def parse_profile_metadata(path: Path) -> ProfileMetadata:
+    """Parse validated YAML metadata from a Skill or Subagent Markdown file."""
+    loaded, _ = read_profile_document(path)
     name = loaded.get("name")
     description = loaded.get("description")
     user_invocable = loaded.get("user-invocable", True)
