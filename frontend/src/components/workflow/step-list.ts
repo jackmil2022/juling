@@ -13,6 +13,7 @@ import type {
 } from "@/types/workflow";
 import { ROUTE_APP_SETTINGS, settingsSectionPath, WORKSPACE_ROUTE_PRODUCTS, episodeEditViewPath } from "@/app-routes";
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
+import { draftSkillCommand, scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import type { EpisodeSurface } from "@/stores/episode-surface-store";
 import { formatNameList } from "@/utils/list-format";
 
@@ -777,7 +778,7 @@ function buildNext(facts: Facts, rows: StepRowView[], ctx: StepListContext): Nex
         title: t("workflow:next_title_resolve_draft_agent"),
         detail: t("workflow:next_detail_resolve_draft_agent"),
         primary: [
-          agentAct(t, t("dashboard:draft_agent_finish_prefill", { episodeRef, docType }), t("dashboard:draft_agent_finish")),
+          agentAct(t, draftSkillCommand(ctx.episodeId, docType), t("dashboard:draft_agent_finish")),
         ],
         alternatives: [
           { key: "discard-draft", label: t("dashboard:draft_agent_discard"), kind: "danger", intent: { type: "discard_draft", docType } },
@@ -817,7 +818,7 @@ function buildNext(facts: Facts, rows: StepRowView[], ctx: StepListContext): Nex
         ...base,
         detail: t("workflow:next_detail_generate_script"),
         instruction: { initial: "", persist: null },
-        primary: [agentAct(t, t("workflow:agent_prefill_generate_script", { episodeRef })), adScriptAct(t)],
+        primary: [agentAct(t, scriptSkillCommand({ mode: "ad-create", episode_id: ctx.episodeId })), adScriptAct(t)],
         alternatives,
       };
     case "collect_project_input": {
@@ -827,7 +828,7 @@ function buildNext(facts: Facts, rows: StepRowView[], ctx: StepListContext): Nex
         title: t("workflow:next_title_generate_script"),
         detail: t("workflow:next_detail_generate_script"),
         primary: [
-          agentAct(t, t("workflow:agent_prefill_generate_script", { episodeRef }), undefined, reason),
+          agentAct(t, scriptSkillCommand({ mode: "ad-create", episode_id: ctx.episodeId }), undefined, reason),
           adScriptAct(t, reason),
         ],
         alternatives,

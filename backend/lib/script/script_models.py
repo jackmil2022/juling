@@ -358,7 +358,7 @@ class NarrationEpisodeScript(BaseModel):
 # ============ 旁白/解说 script_plan 结构化中间态 / prompt_authoring 视觉层 ============
 #
 # 两段式职责切分：script_plan（分镜拆分）产出内容层（逐字 novel_text + 分镜边界 + 时长），
-# prompt_authoring（generate-script）只产出视觉层（image_prompt / video_prompt），按 segment_id
+# prompt_authoring 只产出视觉层（image_prompt / video_prompt），按 segment_id
 # 合并回 script_plan 已确认结构。novel_text 永不经 prompt_authoring 的 LLM 重出 → 消除扩写漂移。
 
 
@@ -435,7 +435,7 @@ class NarrationScriptPlanDraft(BaseModel):
 
 
 class NarrationVisualSegment(BaseModel):
-    """prompt_authoring（generate-script）按 segment_id 产出的视觉层。
+    """prompt_authoring 按 segment_id 产出的视觉层。
 
     LLM 只产视觉字段（image_prompt / video_prompt）+ 对齐锚 segment_id；novel_text、时长、
     segment_break、characters_in_segment / scenes / props 等非视觉字段由 script_plan 已定、经后端
@@ -690,7 +690,7 @@ class DramaNormalizedScript(BaseModel):
 
 
 class DramaSceneVisual(BaseModel):
-    """prompt_authoring（generate-script）产出的分镜视觉层：仅 scene_id（对齐锚）+ 视觉字段。
+    """prompt_authoring 产出的分镜视觉层：仅 scene_id（对齐锚）+ 视觉字段。
 
     ``scene_id`` 必须等于 script_plan 已定分镜的 scene_id，后端按它（非列表顺序）合并回内容层。
     """
@@ -971,7 +971,7 @@ def resolve_content_mode(script: dict[str, Any], project: dict[str, Any]) -> str
 # ============ 参考生视频 script_plan 结构化中间态 ============
 #
 # 两段式职责切分（与 narration / drama 同机制，见 ADR 0041）：script_plan（video_unit 拆分）产出
-# 内容层（unit 边界 + 正文与时长），prompt_authoring（generate-script）以此为唯一基底生成
+# 内容层（unit 边界 + 正文与时长），prompt_authoring 以此为唯一基底生成
 # ReferenceVideoScript 的视觉编排（景别 / 构图 / 运镜扩写）。
 
 

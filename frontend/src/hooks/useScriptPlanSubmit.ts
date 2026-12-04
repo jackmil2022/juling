@@ -2,12 +2,11 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { API } from "@/api";
 import { enqueueScriptPlan, scriptPlanResourceId } from "@/actions/generation";
+import { scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
 import { useAppStore } from "@/stores/app-store";
 import { isResourceBusy } from "@/stores/tasks-store";
 import { errMsg } from "@/utils/async";
-import { episodeAgentRef } from "@/utils/episode-display";
 
 export interface ScriptPlanSubmit {
   /** 提交或交接的请求在途。 */
@@ -24,7 +23,6 @@ export interface ScriptPlanSubmit {
  */
 export function useScriptPlanSubmit(projectName: string, episode: number, replacing = false): ScriptPlanSubmit {
   const { t } = useTranslation("dashboard");
-  const ledger = useEpisodeLedger();
   const [submitting, setSubmitting] = useState(false);
 
   const submit = useCallback(
@@ -61,13 +59,15 @@ export function useScriptPlanSubmit(projectName: string, episode: number, replac
       } finally {
         setSubmitting(false);
       }
-      const lines = [t("script_plan_agent_prefill", { episodeRef: episodeAgentRef(ledger, episode, t) })];
-      if (replacing) lines.push(t("script_plan_agent_prefill_replace"));
-      if (extra) lines.push(t("script_plan_agent_prefill_instructions", { instructions: extra }));
-      prefillAssistant(lines.join("\n"));
+      prefillAssistant(scriptSkillCommand({
+        mode: "plan",
+        episode_id: episode,
+        replace_pending: replacing || undefined,
+        instructions: extra || undefined,
+      }));
       return true;
     },
-    [submitting, projectName, episode, replacing, ledger, t],
+    [submitting, projectName, episode, replacing, t],
   );
 
   return { submitting, submit, handOff };

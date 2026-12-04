@@ -7,6 +7,7 @@ import { API } from "@/api";
 import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
 import { ApiRequestError } from "@/api/errors";
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
+import { projectMigrationCommand } from "@/components/shared/agent-skill-command";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -134,7 +135,7 @@ function GuideButtonView({
       : { key: button.label, label: button.label, kind: "agent", intent: { type: "agent", text: button.prefill } };
   const onRun = () => {
     if (button.kind === "nav") onNavigate(button.to);
-    else prefillAssistant(withInstruction(t, button.prefill, instruction));
+    else prefillAssistant(withInstruction(button.prefill, instruction));
   };
   return <StepActButton act={act} onRun={onRun} asLink={!primary} />;
 }
@@ -314,7 +315,7 @@ function MigrationBar({ projectName, reason }: { projectName: string; reason: st
             {shownReason ? <p className="font-mono text-xs break-words text-subtle-foreground">{shownReason}</p> : null}
             {failures > 0 && (
               <div className="flex">
-                <Button variant="outline" size="sm" onClick={() => prefillAssistant(t("migration_repair_prefill"))}>
+                <Button variant="outline" size="sm" onClick={() => prefillAssistant(projectMigrationCommand)}>
                   <Bot aria-hidden data-icon="inline-start" />
                   {t("migration_hand_to_agent")}
                 </Button>

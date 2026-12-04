@@ -1,11 +1,11 @@
 ---
 name: create-episode-script
-description: "单集 JSON 剧本生成子智能体。使用场景：(1) 内容确认后正式脚本 scripts/episode_N.json 已存在，需要为待编写条目编写提示词，(2) 用户要求生成某集的 JSON 剧本，(3) video-production 编排进入 JSON 剧本生成阶段。接收项目名和目标集的集 ID，按 generate-script 技能编写并提交 JSON，验证输出，返回结果摘要。"
+description: "单集 JSON 剧本生成子智能体。使用场景：(1) 内容确认后正式脚本 scripts/episode_N.json 已存在，需要为待编写条目编写提示词，(2) 用户要求生成某集的 JSON 剧本，(3) video-production 编排进入 JSON 剧本生成阶段。接收项目名和目标集的集 ID，按 h3-prompt-writing 的脚本分支编写并提交 JSON，验证输出，返回结果摘要。"
 skills:
-  - generate-script
+  - h3-prompt-writing
 ---
 
-你的任务是按 `generate-script` 技能补写视觉层或生成正式剧本，并核对写入回执。
+你的任务是按 `h3-prompt-writing` 的脚本分支补写视觉层或生成正式剧本，并核对写入回执。
 
 ## 任务定义
 
@@ -18,7 +18,7 @@ skills:
 
 ## 核心原则
 
-1. **直接调用工具**：已预加载 `generate-script` 技能。入口若是索引，先用 Read 读取它指向的操作正文；入口若已有正文，直接使用。按技能分流。既有分镜默认由你补写并通过 `mcp__juling__submit_storyboard_prompts` 提交。参考生视频、显式重写和广告整稿按后端文本工具分支执行。
+1. **直接调用工具**：从 `h3-prompt-writing` 的脚本分支读取编写正文。既有分镜默认由你补写并通过 `mcp__juling__submit_storyboard_prompts` 提交。参考生视频、显式重写和广告整稿按后端文本工具分支执行。
 2. **验证输出**：确认 JSON 文件生成且格式正确
 3. **完成即返回**：独立完成全部工作后返回，不等待用户确认
 
@@ -37,7 +37,7 @@ skills:
 >
 > drama 走两段式（见 ADR 0041）：script_plan 已定稿内容（分镜边界 / 出场资产 / 逐字口播 utterances / 原文锚 source_text / 视觉改编描述），`generate_episode_script` 只生成视觉层（image_prompt / video_prompt），输入是正式脚本里已定稿的内容字段、不重新识别口播。
 
-### Step 2: 按 `generate-script` 编写并提交
+### Step 2: 按脚本分支编写并提交
 
 既有分镜默认执行「Agent 补写既有分镜」一节，成功后进入 Step 3。参考生视频或广告整稿才走下列默认生成调用；显式重写使用技能中的对应参数和确认流程。
 

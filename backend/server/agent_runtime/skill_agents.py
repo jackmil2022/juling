@@ -45,6 +45,14 @@ def load_skill_agents(project_dir: Path) -> dict[str, AgentDefinition]:
             for key in ("tools", "disallowedTools", "skills"):
                 if key in kwargs:
                     kwargs[key] = _list_field(kwargs[key], key)
+            if "generate-script" in (skills := kwargs.get("skills") or []):
+                skill_root = project_dir / ".claude" / "skills"
+                if not (skill_root / "generate-script/SKILL.md").is_file() and (
+                    skill_root / "h3-prompt-writing/SKILL.md"
+                ).is_file():
+                    kwargs["skills"] = list(
+                        dict.fromkeys("h3-prompt-writing" if skill == "generate-script" else skill for skill in skills)
+                    )
             allowed = AgentAccessPolicy.READ_ONLY_SUBAGENT_TOOLS.get(name)
             if allowed is not None:
                 tools = kwargs.get("tools")

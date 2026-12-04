@@ -23,7 +23,7 @@ import { AssetSheetBatchDialog } from "@/components/canvas/lorebook/AssetSheetBa
 import { StoryboardBatchDialog } from "@/components/canvas/timeline/StoryboardBatchDialog";
 import { createScriptEditTimeline } from "@/components/canvas/edit-render/create-script-timeline";
 import { refreshAfterWrite } from "@/components/canvas/shared/refreshAfterWrite";
-import { promptAuthoringHandoffText } from "@/components/canvas/shared/prompt-authoring-handoff";
+import { scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import { DiscardDraftDialog } from "@/components/shared/DraftStatus";
 import { draftFallbackText, sendDraftRepair } from "@/components/shared/draft-text";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
@@ -291,15 +291,14 @@ export function WorkflowPanel({ projectName, episode, onViewUnit, onRegenerate, 
         switch (intent.type) {
           case "author_prompts_to_agent": {
             await API.savePromptAuthoringInstructions(projectName, episodeId, instruction.trim());
-            const pending = shown?.status.content?.pending_authoring_ids.length ?? 0;
             useAssistantStore.getState().requestAgentMessage(
               projectName,
-              promptAuthoringHandoffText(t, {
-                episodeRef,
-                scopeLabel: t("dashboard:prompt_authoring_scope_pending_prefill", { count: pending }),
+              scriptSkillCommand({
+                mode: "author",
+                episode_id: episodeId,
                 rewrite: false,
-                unitMode: projectData?.generation_mode === "reference_video",
-                instructions: instruction,
+                unit_mode: projectData?.generation_mode === "reference_video",
+                instructions: instruction.trim() || undefined,
               }),
             );
             useAppStore.getState().setAssistantPanelOpen(true);
@@ -359,7 +358,7 @@ export function WorkflowPanel({ projectName, episode, onViewUnit, onRegenerate, 
         setRunning(false);
       }
     },
-    [episodeId, episode, withInstruction, onAuthorPrompts, projectName, onViewUnit, setLocation, instruction, shown, t, episodeRef, pushToast, refreshPlan, projectData?.generation_mode],
+    [episodeId, episode, withInstruction, onAuthorPrompts, projectName, onViewUnit, setLocation, instruction, shown, t, pushToast, refreshPlan, projectData?.generation_mode],
   );
 
   const viewUnit = useMemo(

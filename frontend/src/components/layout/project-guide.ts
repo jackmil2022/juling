@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
+import { episodePlanningCommand } from "@/components/shared/agent-skill-command";
 import type { EpisodeMeta } from "@/types";
 import type { WorkflowNextAction, WorkflowStatus } from "@/types/workflow";
 import { episodeDisplayName, episodePosition, type EpisodeLedger } from "@/utils/episode-display";
@@ -149,14 +150,14 @@ export function projectNextGuide(
             {
               kind: "agent",
               label: t("dashboard:guide_replan_action"),
-              prefill: episodePlanningPrompt(t, "repartition"),
+              prefill: episodePlanningCommand("repartition"),
             },
           ],
           alternatives: [
             {
               kind: "agent",
               label: t("dashboard:guide_continue_plan_action"),
-              prefill: episodePlanningPrompt(t, "continue"),
+              prefill: episodePlanningCommand("continue"),
             },
             ...alternatives,
           ],
@@ -167,7 +168,7 @@ export function projectNextGuide(
         title: t("dashboard:guide_plan_title"),
         detail: t("dashboard:guide_plan_detail"),
         instruction: true,
-        primary: [agent(episodePlanningPrompt(t, "plan"))],
+        primary: [agent(episodePlanningCommand("plan"))],
         alternatives,
         episodeId: null,
       };
@@ -176,7 +177,7 @@ export function projectNextGuide(
         title: t("dashboard:guide_replan_title"),
         detail: t("dashboard:guide_replan_detail"),
         instruction: false,
-        primary: [agent(episodePlanningPrompt(t, "repartition"))],
+        primary: [agent(episodePlanningCommand("repartition"))],
         alternatives,
         episodeId: null,
       };
@@ -202,27 +203,9 @@ export function projectNextGuide(
 }
 
 /** 交给 Agent 的消息：附加指令非空时另起一行附上。 */
-export function withInstruction(t: TFunction, prefill: string, instruction: string): string {
+export function withInstruction(prefill: string, instruction: string): string {
   const text = instruction.trim();
-  return text ? `${prefill}\n${t("dashboard:guide_prefill_instruction", { instruction: text })}` : prefill;
-}
-
-/** 所有整本与局部分集入口共用的清洗、格式化和规划工作流。 */
-export function episodePlanningPrompt(
-  t: TFunction,
-  intent: "plan" | "continue" | "repartition" | "gap",
-  scope?: string,
-): string {
-  const prompt = t("dashboard:episode_planning_agent_prompt", {
-    intent: t(`dashboard:episode_planning_intent_${intent}`),
-  });
-  const instructions = [
-    prompt,
-    t("dashboard:episode_planning_no_cut_retry"),
-    intent === "repartition" ? t("dashboard:episode_planning_repartition_policy") : "",
-    scope ? `${t("dashboard:episode_planning_gap_scope")}\n\n${scope}` : "",
-  ].filter(Boolean);
-  return instructions.join("\n\n");
+  return text ? `${prefill}\n${text}` : prefill;
 }
 
 /** 集的产物里有比当前内容旧的（参考图或视频）。 */

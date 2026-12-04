@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "cn";
+import { keepsSkillCommand, presentSkillCommand, restoreSkillCommand } from "@/components/shared/agent-skill-command";
 import {
   Attachment,
   AttachmentAction,
@@ -98,7 +99,16 @@ export function AgentComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
-  const [text, setText] = useState("");
+  const [{ text, skill }, setDraft] = useState<{ text: string; skill: ReturnType<typeof presentSkillCommand> }>({
+    text: "",
+    skill: null,
+  });
+  const setText = useCallback((update: string | ((current: string) => string)) => {
+    setDraft((current) => {
+      const next = typeof update === "string" ? update : update(current.text);
+      return { text: next, skill: current.skill && keepsSkillCommand(next, current.skill) ? current.skill : null };
+    });
+  }, []);
   const [isDragOver, setIsDragOver] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
@@ -138,14 +148,14 @@ export function AgentComposer({
     const submittedText = text;
     const submittedImages = images;
     voidCall(
-      onSend(submittedText.trim(), submittedImages.length > 0 ? submittedImages : undefined).then((accepted) => {
+      onSend(restoreSkillCommand(submittedText.trim(), skill), submittedImages.length > 0 ? submittedImages : undefined).then((accepted) => {
         if (!accepted) return;
         // 只清掉这次发出的文字与图片：发送途中编辑退回的内容不在这次发送里，留给用户再发
         setText((current) => withoutSubmittedText(current, submittedText));
         removeImages(submittedImages.map((image) => image.id));
       }),
     );
-  }, [canSend, images, invalidatePendingTranscodes, onSend, removeImages, text]);
+  }, [canSend, images, invalidatePendingTranscodes, onSend, removeImages, setText, skill, text]);
 
   useImperativeHandle(ref, () => ({ send }), [send]);
 
@@ -153,7 +163,8 @@ export function AgentComposer({
   useEffect(() => {
     return useAssistantStore.subscribe((state, prev) => {
       if (!state.input || state.input === prev.input) return;
-      setText(state.input);
+      const skill = presentSkillCommand(state.input, t);
+      setDraft({ text: skill?.text ?? state.input, skill });
       setSlash(null);
       // 延后到微任务清空，避免在 zustand 订阅通知期间嵌套 dispatch
       void Promise.resolve().then(() => {
@@ -162,14 +173,19 @@ export function AgentComposer({
       // 面板可能同帧刚被打开（inert 尚未移除），等一帧再聚焦
       requestAnimationFrame(() => textareaRef.current?.focus());
     });
-  }, []);
+  }, [t]);
 
   // 编辑排队消息退回的内容：文字接在已有文字之后另起一行，图片接在已有附件之后，都不覆盖
   useEffect(() => {
     const appendAll = (appends: ContentBlock[][]) => {
       for (const content of appends) {
         const appended = turnPlainText({ type: "user", content });
-        if (appended) setText((current) => (current.trim() ? `${current.trimEnd()}\n${appended}` : appended));
+        if (appended) {
+          const skill = presentSkillCommand(appended, t);
+          setDraft((current) => current.text.trim()
+            ? { ...current, text: `${current.text.trimEnd()}\n${appended}` }
+            : { text: skill?.text ?? appended, skill });
+        }
         appendImages(turnImageAttachments({ type: "user", content }).map(imagePayloadToAttachment));
       }
     };
@@ -182,7 +198,7 @@ export function AgentComposer({
         requestAnimationFrame(() => textareaRef.current?.focus());
       });
     });
-  }, [appendImages]);
+  }, [appendImages, t]);
 
   const selectSlashCommand = useCallback(
     (command: string) => {
@@ -195,7 +211,7 @@ export function AgentComposer({
       setSlash(null);
       textareaRef.current?.focus();
     },
-    [slash, text],
+    [setText, slash, text],
   );
 
   const moveSlashActive = (step: number) => {

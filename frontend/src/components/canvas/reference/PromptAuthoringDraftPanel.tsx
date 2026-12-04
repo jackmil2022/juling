@@ -16,10 +16,10 @@ import {
   DraftViolationList,
   InvalidDraftBar,
 } from "@/components/shared/DraftStatus";
-import { draftFallbackText, draftFixRequestText } from "@/components/shared/draft-text";
+import { draftSkillCommand } from "@/components/shared/agent-skill-command";
+import { draftFallbackText } from "@/components/shared/draft-text";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
-import { episodeAgentRef, itemPositionLabel } from "@/utils/episode-display";
+import { itemPositionLabel } from "@/utils/episode-display";
 import { findEpisodeItem } from "@/utils/episode-item";
 import { ItemPositionBadge } from "@/components/shared/episode-item/ItemPositionBadge";
 
@@ -82,9 +82,7 @@ interface PromptAuthoringDraftPanelProps {
  */
 export function PromptAuthoringDraftPanel({ projectName, episode, view, onSettled }: PromptAuthoringDraftPanelProps) {
   const { t } = useTranslation("dashboard");
-  const episodeLedger = useEpisodeLedger();
   const scripts = useProjectsStore((s) => s.currentScripts);
-  const episodeRef = episodeAgentRef(episodeLedger, episode, t);
   const [discardOpen, setDiscardOpen] = useState(false);
   const editor = useDraftEditor<PromptAuthoringDraft>({
     projectName,
@@ -117,7 +115,7 @@ export function PromptAuthoringDraftPanel({ projectName, episode, view, onSettle
       <>
         <AgentDraftBar
           busy={busy}
-          onFinish={() => prefillAssistant(t("draft_agent_finish_prefill", { episodeRef, docType: DOC_TYPE }))}
+          onFinish={() => prefillAssistant(draftSkillCommand(episode, DOC_TYPE))}
           onDiscard={() => setDiscardOpen(true)}
         />
         {discardDialog}
@@ -159,7 +157,7 @@ export function PromptAuthoringDraftPanel({ projectName, episode, view, onSettle
         outdated={editor.outdated}
         onSave={voidPromise(editor.save)}
         onReloadLatest={editor.reloadLatest}
-        onHandToAgent={() => prefillAssistant(draftFixRequestText(t, episodeRef, DOC_TYPE, view.violations))}
+        onHandToAgent={() => prefillAssistant(draftSkillCommand(episode, DOC_TYPE, view.revision))}
         onDiscard={() => setDiscardOpen(true)}
       />
       {discardDialog}

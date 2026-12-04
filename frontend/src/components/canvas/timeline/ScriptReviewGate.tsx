@@ -27,7 +27,8 @@ import {
   DraftViolationList,
   InvalidDraftBar,
 } from "@/components/shared/DraftStatus";
-import { draftFallbackText, draftFixRequestText } from "@/components/shared/draft-text";
+import { draftSkillCommand } from "@/components/shared/agent-skill-command";
+import { draftFallbackText } from "@/components/shared/draft-text";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { EpisodeDurationSummary } from "@/components/shared/EpisodeDurationSummary";
 import { ScriptPlanButton } from "@/components/canvas/shared/ScriptPlanButton";
@@ -45,8 +46,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { sumItemDuration } from "@/utils/script-shape";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
-import { episodeAgentRef } from "@/utils/episode-display";
 import { ItemPositionBadge } from "@/components/shared/episode-item/ItemPositionBadge";
 import { UtteranceListEditor } from "./UtteranceListEditor";
 import { ReferencesSection } from "./ReferencesSection";
@@ -495,8 +494,6 @@ export function ScriptReviewGate({
   durationWarningReason,
 }: ScriptReviewGateProps) {
   const { t } = useTranslation("dashboard");
-  const episodeLedger = useEpisodeLedger();
-  const episodeRef = episodeAgentRef(episodeLedger, episode, t);
   // 父组件已给出模型能力（是否可解析、时长档位）时不再自查。
   const standaloneCapabilities = useModelCapabilities({
     projectName,
@@ -695,7 +692,7 @@ export function ScriptReviewGate({
           outdated={draftEditor.outdated}
           onSave={voidPromise(draftEditor.save)}
           onReloadLatest={draftEditor.reloadLatest}
-          onHandToAgent={() => prefillAssistant(draftFixRequestText(t, episodeRef, docType, quarantine.violations))}
+          onHandToAgent={() => prefillAssistant(draftSkillCommand(episode, docType, quarantine.revision))}
           onDiscard={() => setDiscardOpen(true)}
           regenerateAction={
             <>
@@ -786,7 +783,7 @@ export function ScriptReviewGate({
       {agentEditing ? (
         <AgentDraftBar
           busy={draftBusy}
-          onFinish={() => prefillAssistant(t("dashboard:draft_agent_finish_prefill", { episodeRef, docType }))}
+          onFinish={() => prefillAssistant(draftSkillCommand(episode, docType))}
           onDiscard={() => setDiscardOpen(true)}
         />
       ) : (

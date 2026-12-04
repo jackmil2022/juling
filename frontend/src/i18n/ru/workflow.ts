@@ -212,7 +212,6 @@ export default {
   'next_title_wait_for_episode_planning': 'Идёт планирование серий',
   'next_detail_wait_for_episode_planning': 'ИИ планирует серии по разделам. Статус обновится после завершения.',
   'act_view_planning_progress': 'Смотреть ход планирования',
-  'agent_prefill_generate_script': 'Сгенерируйте сценарий {{episodeRef}} по брифу и товарам',
   'agent_prefill_add_script_items_storyboard': 'Добавьте кадры в готовый сценарий {{episodeRef}}',
   'agent_prefill_add_script_items_unit': 'Добавьте видеофрагменты в готовый сценарий {{episodeRef}}',
   'agent_prefill_repair_video_units': 'Исправьте {{ids}} в {{episodeRef}}, чтобы видео можно было сгенерировать',

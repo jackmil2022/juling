@@ -226,6 +226,9 @@ _MERGED_SKILL_COMMANDS = {
     "/generate-storyboard": "/generate-assets 请使用分镜参考图分支。",
     "/generate-grid": "/generate-assets 请使用宫格参考图分支。",
     "/h3-image-prompt-writing": "/h3-prompt-writing 请使用图像分支。",
+    "/plan-episodes": "/h3-prompt-writing episodes",
+    "/generate-script": "/h3-prompt-writing script",
+    "/repair-project-migration": "/h3-prompt-writing migration",
     "/video-workflow": "/video-production 请按项目编排处理，点名旁白、剪辑或出片时使用对应分支。",
     "/generate-video": "/video-production 请使用视频生成分支。",
 }

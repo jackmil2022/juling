@@ -8,6 +8,7 @@ import type { QueuedMessage, QueuedMessageWithdrawal } from "@/types";
 import { voidCall } from "@/utils/async";
 import { dismissOnEscape, dismissOnFocusLeave, keepFocusInside } from "@/utils/inline-confirm";
 import { turnPlainText } from "./chat/utils";
+import { presentSkillCommand } from "@/components/shared/agent-skill-command";
 
 // ---------------------------------------------------------------------------
 // QueuedMessageTray — 输入框正上方的排队消息托盘。
@@ -116,7 +117,8 @@ function QueuedMessageItem({
   };
   const busy = withdrawing || resending;
   const unsent = message.state === "unsent";
-  const text = turnPlainText({ type: "user", content: message.content }).trim();
+  const rawText = turnPlainText({ type: "user", content: message.content }).trim();
+  const text = presentSkillCommand(rawText, t)?.text ?? rawText;
   const imageCount = message.content.filter((block) => block.type === "image").length;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteRef = useRef<HTMLButtonElement>(null);

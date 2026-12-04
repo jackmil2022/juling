@@ -4,7 +4,7 @@
 
 片头首镜必选一张构图参考图，说明场景、人物和物件的空间关系。只为正式脚本中 `reference_image_ranges` 选出的时间段生成参考图。后续分镜的空数组表示无需出图，直接进入视频生成；未选中的时间段不补写图片提示词，也不补图。旧剧本未选片头参考图时，可经用户授权覆盖片头提示词，不要把每个时间段都视为需要生成。
 
-> 生成模式规格详见 `.claude/skills/generate-script/references/generation-modes.md`。
+> 生成模式规格详见 `.claude/skills/h3-prompt-writing/references/generation-modes.md`。
 
 ## 工具调用
 

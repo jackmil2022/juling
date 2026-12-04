@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Message, MessageContent } from "@/components/ui/message";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyButton } from "@/components/shared/CopyButton";
+import { presentSkillCommand, restoreSkillCommand } from "@/components/shared/agent-skill-command";
 import { formatClockTime } from "@/utils/date-format";
 import { ChatImage } from "./ChatImage";
 import { ContentBlockRenderer } from "./ContentBlockRenderer";
@@ -55,20 +56,23 @@ export function MessageRow({
   onCancelEdit,
   onSubmitEdit,
 }: MessageRowProps) {
+  const { t } = useTranslation("dashboard");
   const turnUuid = turn.uuid;
 
   if (turn.type === "user" && editing && turnUuid) {
+    const text = turnPlainText(turn);
+    const skill = presentSkillCommand(text, t);
     // 编辑期间会话可能开跑或弹出问答卡片。此时不关编辑器（用户写到一半的内容不能
     // 被夺走），但重新发送要跟着 editable 一起关：否则一次改写会把刚开的那一轮
     // 连同它已经做出的文件修改一起作废。
     return (
       <MessageEditor
-        initialText={turnPlainText(turn)}
+        initialText={skill?.text ?? text}
         initialImages={turnImageAttachments(turn)}
         submitting={submitting}
         canSubmit={editable}
         onCancel={() => onCancelEdit?.()}
-        onSubmit={(text, images) => onSubmitEdit?.(turnUuid, text, images)}
+        onSubmit={(text, images) => onSubmitEdit?.(turnUuid, restoreSkillCommand(text, skill), images)}
       />
     );
   }
@@ -118,10 +122,13 @@ function UserMessage({ turn, onStartEdit }: { turn: Turn; onStartEdit?: (text: s
                   ))}
                 </div>
               )}
-              {blocks.map((block, index) => (
+              {blocks.map((block, index) => {
+                const visibleText = block.type === "text" && block.text
+                  ? presentSkillCommand(block.text, t)?.text ?? block.text
+                  : undefined;
                 // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- 优先用块 id；无 id 的块只会在末尾追加，不重排不过滤，序号即身份
-                <UserBlock key={block.id ?? index} block={block} index={index} />
-              ))}
+                return <UserBlock key={block.id ?? index} block={block} index={index} visibleText={visibleText} />;
+              })}
             </div>
           </BubbleContent>
         </Bubble>
@@ -153,11 +160,11 @@ function UserMessage({ turn, onStartEdit }: { turn: Turn; onStartEdit?: (text: s
   );
 }
 
-/** 用户消息里的文字原样显示（不按 Markdown 解析），图片在气泡顶部单独成排。 */
-function UserBlock({ block, index }: { block: ContentBlock; index: number }) {
+/** 用户文字以纯文本显示，图片在气泡顶部单独成排。 */
+function UserBlock({ block, index, visibleText }: { block: ContentBlock; index: number; visibleText?: string }) {
   switch (block.type) {
     case "text":
-      return block.text?.trim() ? <p className="whitespace-pre-wrap">{block.text}</p> : null;
+      return visibleText?.trim() ? <p className="whitespace-pre-wrap">{visibleText}</p> : null;
     case "image":
       return null;
     default:

@@ -11,7 +11,7 @@
 | `mcp__juling__merge_asset`（SDK tool） | 把同一身份被登记成的两个同表资产并成一个：引用一次改指保留方，被并方的名字记为别名，或并为保留角色的衍生 | 主 Agent |
 | `mcp__juling__get_video_capabilities`（SDK tool） | 查视频模型能力（model 粒度，按项目唯一 generation_mode 解析，全项目同一口径，无需指定剧集） | **子智能体**（执行任务时自行查询） |
 
-> 分集规划（拆集/调整）由服务端工具 `mcp__juling__plan_episodes` / `mcp__juling__reset_episode_planning` 完成，调整已规划内容走「重置 + 重新规划」，流程见项目内 `.claude/skills/video-production/references/workflow.md` 的分集规划节。
+> 拆集、调整已规划内容和重置分集见 [h3-prompt-writing 的分集规则](../../h3-prompt-writing/references/episode-planning.md)。
 
 ## 角色/场景/道具写入
 
@@ -78,7 +78,7 @@ description）时不落盘并返回 `is_error: true`。
 
 ## 查视频模型能力
 
-开始写剧本前查询实际端点。新条目优先取剧情和参考槽位允许的接近 20 秒的连续片段，具体档位见下文和[生成模式](../../generate-script/references/generation-modes.md)。
+开始写剧本前查询实际端点。新条目优先取剧情和参考槽位允许的接近 20 秒的连续片段，具体档位见下文和[生成模式](../../h3-prompt-writing/references/generation-modes.md)。
 
 通过 MCP 工具查询（项目名由 session 绑定，无需传参）：
 

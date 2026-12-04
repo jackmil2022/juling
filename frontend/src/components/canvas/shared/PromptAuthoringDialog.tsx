@@ -26,12 +26,10 @@ import {
 } from "@/stores/prompt-authoring-store";
 import { isResourceBusy } from "@/stores/tasks-store";
 import { errMsg } from "@/utils/async";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
-import { episodeAgentRef, episodeItemAgentRef } from "@/utils/episode-display";
+import { scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import { EpisodeItemRef } from "@/components/shared/episode-item/EpisodeItemRef";
 import { useProjectsStore } from "@/stores/projects-store";
 import { promptAuthoringEntries, type PromptAuthoringEntry } from "./prompt-authoring-entries";
-import { promptAuthoringHandoffText } from "./prompt-authoring-handoff";
 
 interface HostProps {
   projectName: string;
@@ -89,7 +87,6 @@ export function PromptAuthoringDialog({
 }: DialogProps) {
   const { t } = useTranslation("dashboard");
   const scripts = useProjectsStore((s) => s.currentScripts);
-  const episodeLedger = useEpisodeLedger();
   const scopeLabelId = useId();
   const rewriteId = useId();
   const fieldId = useId();
@@ -119,10 +116,6 @@ export function PromptAuthoringDialog({
   const entryIds: string[] | null =
     scope === "current" ? (currentEntryId ? [currentEntryId] : []) : scope === "custom" ? selectedIds : null;
   const scopeEmpty = entryIds === null ? pendingCount === 0 : entryIds.length === 0;
-  const scopeLabel =
-    scope === "pending"
-      ? t("prompt_authoring_scope_pending_prefill", { count: pendingCount })
-      : (entryIds ?? []).map((id) => episodeItemAgentRef(id, scripts, t)).join(t("prompt_authoring_id_separator"));
 
   const guardBusy = (): boolean => {
     if (isResourceBusy("text_episode_script", projectName, promptAuthoringResourceId(episode))) {
@@ -145,12 +138,13 @@ export function PromptAuthoringDialog({
     }
     useAssistantStore.getState().requestAgentMessage(
       projectName,
-      promptAuthoringHandoffText(t, {
-        episodeRef: episodeAgentRef(episodeLedger, episode, t),
-        scopeLabel,
+      scriptSkillCommand({
+        mode: "author",
+        episode_id: episode,
+        entry_ids: entryIds ?? undefined,
         rewrite,
-        unitMode,
-        instructions,
+        unit_mode: unitMode,
+        instructions: instructions.trim() || undefined,
       }),
     );
     useAppStore.getState().setAssistantPanelOpen(true);

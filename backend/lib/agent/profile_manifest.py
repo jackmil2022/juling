@@ -51,10 +51,19 @@ _PROFILE_TOP_FILE = "CLAUDE.md"
 _RETIRED_SKILL_INDEX = ".claude/skills/SKILL.md"
 _LEGACY_AGENT_PATHS = {
     ".claude/skills/video-workflow/agents/review-footage.md": SKILL_AGENT_PATHS["review-footage"],
+    **{
+        f".claude/skills/generate-script/agents/{name}.md": path
+        for name, path in SKILL_AGENT_PATHS.items()
+        if path.startswith(".claude/skills/h3-prompt-writing/")
+    },
     **{f".claude/agents/{name}.md": path for name, path in SKILL_AGENT_PATHS.items()},
 }
 _MOVED_REFERENCES = {
-    ".claude/references/generation-modes.md": ".claude/skills/generate-script/references/generation-modes.md",
+    **{
+        f".claude/skills/generate-script/references/{name}": f".claude/skills/h3-prompt-writing/references/{name}"
+        for name in ("generation-modes.md", "script-authoring.md")
+    },
+    ".claude/references/generation-modes.md": ".claude/skills/h3-prompt-writing/references/generation-modes.md",
     ".claude/references/generation-results.md": ".claude/skills/generate-assets/references/generation-results.md",
     **{
         f".claude/skills/{skill}/references/{name}": f".claude/skills/video-production/references/{name}"

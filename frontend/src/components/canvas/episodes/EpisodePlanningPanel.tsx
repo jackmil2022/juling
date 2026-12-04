@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PopoverDescription, PopoverTitle } from "@/components/ui/popover";
-import { episodePlanningPrompt, withInstruction } from "@/components/layout/project-guide";
+import { withInstruction } from "@/components/layout/project-guide";
+import { episodePlanningCommand } from "@/components/shared/agent-skill-command";
 import { useAppStore } from "@/stores/app-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import { useTasksStore } from "@/stores/tasks-store";
@@ -73,12 +74,12 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
   };
 
   const handToAgent = () => {
-    prefillAssistant(withInstruction(t, episodePlanningPrompt(t, started ? "continue" : "plan"), instruction));
+    prefillAssistant(withInstruction(episodePlanningCommand(started ? "continue" : "plan"), instruction));
     onStarted?.();
   };
 
   const handRepartitionToAgent = () => {
-    prefillAssistant(withInstruction(t, episodePlanningPrompt(t, "repartition"), instruction));
+    prefillAssistant(withInstruction(episodePlanningCommand("repartition"), instruction));
     onStarted?.();
   };
 

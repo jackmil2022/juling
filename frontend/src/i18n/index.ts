@@ -81,6 +81,8 @@ export const i18nReady = i18n
   .use(initReactI18next)
   .init({
     fallbackLng: 'zh',
+    // 只恢复本机保存的选择。首次使用默认中文，不跟随系统语言。
+    detection: { order: ['localStorage'], caches: ['localStorage'] },
     supportedLngs: SUPPORTED_LANGUAGES,
     debug: false,
     interpolation: { escapeValue: false },

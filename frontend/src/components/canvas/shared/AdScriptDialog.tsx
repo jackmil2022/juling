@@ -18,14 +18,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isAdScriptTask, useAdScriptEntry } from "@/hooks/useAdScriptEntry";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
+import { scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import { useAdScriptStore, type AdScriptOpenRequest } from "@/stores/ad-script-store";
 import { useAppStore } from "@/stores/app-store";
 import { useAssistantStore } from "@/stores/assistant-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import type { AdScriptTaskResult, ScriptOverwrite } from "@/types";
 import { errMsg } from "@/utils/async";
-import { episodeAgentRef, itemIdsAsPositionsInText } from "@/utils/episode-display";
+import { itemIdsAsPositionsInText } from "@/utils/episode-display";
 import { formatNameList } from "@/utils/list-format";
 
 /** 集页上唯一的广告/短片「AI 生成脚本」弹窗宿主：按 {@link useAdScriptStore} 的请求打开。 */
@@ -52,7 +52,6 @@ interface DialogProps {
 /** 「交给 Agent」即授权覆盖清单对应的版本；附加指令只随本次提交，不保存。 */
 export function AdScriptDialog({ request, onClose }: DialogProps) {
   const { t } = useTranslation(["dashboard", "workflow"]);
-  const episodeLedger = useEpisodeLedger();
   const scripts = useProjectsStore((s) => s.currentScripts);
   const fieldId = useId();
   const { projectName, episode, regenerate } = request;
@@ -75,15 +74,11 @@ export function AdScriptDialog({ request, onClose }: DialogProps) {
 
   const handOff = () => {
     if (regenerate && !overwrite) return;
-    const episodeRef = episodeAgentRef(episodeLedger, episode, t);
-    const lines = [
-      regenerate && overwrite
-        ? t("ad_script_agent_prefill_regenerate", { episodeRef, episodeId: episode, revision: overwrite.revision })
-        : t("workflow:agent_prefill_generate_script", { episodeRef }),
-    ];
-    const extra = instructions.trim();
-    if (extra) lines.push(t("workflow:agent_prefill_instructions", { instructions: extra }));
-    useAssistantStore.getState().requestAgentMessage(projectName, lines.join("\n"), { newSession: true });
+    const extra = instructions.trim() || undefined;
+    const command = scriptSkillCommand(regenerate && overwrite
+      ? { mode: "ad-regenerate", episode_id: episode, overwrite_revision: overwrite.revision, instructions: extra }
+      : { mode: "ad-create", episode_id: episode, instructions: extra });
+    useAssistantStore.getState().requestAgentMessage(projectName, command, { newSession: true });
     useAppStore.getState().setAssistantPanelOpen(true);
     onClose();
   };
@@ -140,14 +135,10 @@ interface ButtonProps {
 /** 首次生成直接发给 Agent；已有脚本时保留整份重做的确认流程。 */
 export function AdScriptButton({ projectName, episode, regenerate }: ButtonProps) {
   const { t } = useTranslation("dashboard");
-  const episodeLedger = useEpisodeLedger();
   const open = useAdScriptStore((s) => s.open);
   const { busy, refusedReason } = useAdScriptEntry(projectName, episode);
   const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
-  const prompt = regenerate ? null : t("ad_script_agent_generate_prompt", {
-    episodeRef: episodeAgentRef(episodeLedger, episode, t),
-    episodeId: episode,
-  });
+  const prompt = regenerate ? null : scriptSkillCommand({ mode: "ad-create", episode_id: episode });
   const agentBusy = useAssistantStore((s) => prompt !== null && (
     (s.agentMessageRequest?.projectName === projectName && s.agentMessageRequest.content === prompt) ||
     (agentSessionId !== null && s.currentSessionId === agentSessionId && s.sessionStatus === "running")

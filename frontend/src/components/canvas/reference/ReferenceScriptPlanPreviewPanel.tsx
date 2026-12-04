@@ -24,7 +24,8 @@ import {
   DraftSoftViolationList,
   InvalidDraftBar,
 } from "@/components/shared/DraftStatus";
-import { draftFallbackText, draftFixRequestText } from "@/components/shared/draft-text";
+import { draftSkillCommand, scriptSkillCommand } from "@/components/shared/agent-skill-command";
+import { draftFallbackText } from "@/components/shared/draft-text";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { sumItemDuration } from "@/utils/script-shape";
 import { EpisodeDurationSummary } from "@/components/shared/EpisodeDurationSummary";
@@ -42,8 +43,6 @@ import { toScriptLines, type MentionLookup } from "@/hooks/useUnitPromptHighligh
 import { dialogueSpeakers, extractMentions, normalizeAssetName } from "@/utils/reference-mentions";
 import { NewAssetsSection, type NewAssetEntryRefs } from "@/components/canvas/shared/NewAssetsSection";
 import { hasValidNewAssets } from "@/utils/plan-new-assets";
-import { useEpisodeLedger } from "@/hooks/useEpisodeLedger";
-import { episodeAgentRef } from "@/utils/episode-display";
 import { ItemPositionBadge } from "@/components/shared/episode-item/ItemPositionBadge";
 import { tierProblemText } from "./unit-tier-problem";
 import { ReferenceSplitAlert } from "./ReferenceSplitAlert";
@@ -461,8 +460,6 @@ export function ReferenceScriptPlanPreviewPanel({
   onOpenTimeline,
 }: ReferenceScriptPlanPreviewPanelProps) {
   const { t } = useTranslation("dashboard");
-  const episodeLedger = useEpisodeLedger();
-  const episodeRef = episodeAgentRef(episodeLedger, episode, t);
   const standaloneCapabilities = useModelCapabilities({
     projectName,
     enabled: videoModelUnresolved === undefined || planningDurations === undefined,
@@ -652,7 +649,7 @@ export function ReferenceScriptPlanPreviewPanel({
           onSave={voidPromise(draftEditor.save)}
           onReloadLatest={draftEditor.reloadLatest}
           onHandToAgent={() =>
-            prefillAssistant(draftFixRequestText(t, episodeRef, "reference_script_plan", quarantine.violations))
+            prefillAssistant(draftSkillCommand(episode, "reference_script_plan", quarantine.revision))
           }
           onDiscard={() => setDiscardOpen(true)}
           regenerateAction={
@@ -763,7 +760,7 @@ export function ReferenceScriptPlanPreviewPanel({
         <AgentDraftBar
           busy={draftBusy}
           onFinish={() =>
-            prefillAssistant(t("dashboard:draft_agent_finish_prefill", { episodeRef, docType: "reference_script_plan" }))
+            prefillAssistant(draftSkillCommand(episode, "reference_script_plan"))
           }
           onDiscard={() => setDiscardOpen(true)}
         />
@@ -916,12 +913,12 @@ export function ReferenceScriptPlanPreviewPanel({
                 capability != null && capability.problems.length > 0
                   ? () =>
                       prefillAssistant(
-                        t("dashboard:reference_script_plan_repair_agent_prefill", {
-                          episode,
-                          position: unit.position,
-                          unit: unit.key,
-                          unavailable: capability.unavailable_references.map((ref) => ref.name).join("、") || "无",
-                          unregistered: capability.unregistered_references.join("、") || "无",
+                        scriptSkillCommand({
+                          mode: "repair-references",
+                          episode_id: episode,
+                          unit_id: unit.key,
+                          unavailable: capability.unavailable_references.map((ref) => ref.name),
+                          unregistered: capability.unregistered_references,
                         }),
                       )
                   : undefined

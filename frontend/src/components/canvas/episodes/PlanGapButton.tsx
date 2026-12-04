@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Bot } from "lucide-react";
 
 import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
-import { episodePlanningPrompt } from "@/components/layout/project-guide";
+import { episodePlanningCommand } from "@/components/shared/agent-skill-command";
 import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { Button } from "@/components/ui/button";
 import { useProjectsStore } from "@/stores/projects-store";
@@ -24,15 +24,7 @@ export function PlanGapButton({ sourceFile, end, blocked }: { sourceFile: string
       size="xs"
       disabled={planning || blocked !== null}
       title={blocked ?? (planning ? t("episode_planning_busy") : undefined)}
-      onClick={() =>
-        prefillAssistant(
-          episodePlanningPrompt(
-            t,
-            "gap",
-            t("episode_plan_gap_agent_prefill", { sourceFile, end }),
-          ),
-        )
-      }
+      onClick={() => prefillAssistant(episodePlanningCommand("gap", { source_file: sourceFile, end }))}
     >
       <Bot aria-hidden data-icon="inline-start" />
       {t("episode_plan_gap")}

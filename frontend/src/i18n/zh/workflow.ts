@@ -158,7 +158,6 @@ export default {
   'next_title_wait_for_episode_planning': '分集规划进行中',
   'next_detail_wait_for_episode_planning': 'AI 正在逐段规划分集，完成后状态会自动更新。',
   'act_view_planning_progress': '查看规划进度',
-  'agent_prefill_generate_script': '按创作灵感与商品为{{episodeRef}}生成脚本',
   'agent_prefill_add_script_items_storyboard': '为{{episodeRef}}的正式脚本添加分镜',
   'agent_prefill_add_script_items_unit': '为{{episodeRef}}的正式脚本添加视频单元',
   'agent_prefill_repair_video_units': '修改{{episodeRef}}的{{ids}}，使它们可以生成视频',

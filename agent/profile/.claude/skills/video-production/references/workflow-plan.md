@@ -63,30 +63,7 @@ mcp__juling__get_workflow_plan({
 
 ## 数据升级失败：修复 → 重试
 
-项目的数据升级（含产物补录）没跑完时，该项目整体阻断。此时计划只交回一件事：
-
-- `blockers[]` 里只有一条 `code == "project_migration_failed"`，`reason` 是升级失败的原文；
-- `problems[]` 里只有一条同码问题，`action == "retry_project_migration"`，
-  `params.details[]` 逐条给出 `episode`（集 ID）/ `file` / `violation` —— 哪一集、哪个文件、违了什么约；
-- `next_action.type == "retry_project_migration"`，`args.details` 同上。
-
-所有生成工具与正式写入工具在这个状态下一律返回同一条问题、不做任何事，也不计费。项目本身
-仍可读：`Read` 脚本、看画布上已有的图和视频照常。
-
-处理顺序：
-
-1. 把 `details[]` 逐条讲给用户：哪一集（按项目详情 `episodes[]` 换成标题与播出位置）的哪个文件、违了什么约，
-   不要压成一句「升级失败」。
-2. 阻断期仍可用的写入工具只有 `mcp__juling__patch_project`、`mcp__juling__patch_episode_meta`、
-   `mcp__juling__rename_asset`、`mcp__juling__merge_asset`；`mcp__juling__patch_episode_script` 与所有生成
-   工具一律被拒。按明细用这几个工具能修的先修，够不着的（如剧本正文类违约）按第 4 步如实告知用户。
-   **没有裸文件写入这条路**，也不要用 `Edit` 直接改正式脚本。
-3. 调用 `mcp__juling__retry_project_migration` 重跑升级链。它幂等，重复调用不会造成损失。
-4. 成功时工具返回新的制作计划，项目解除阻断，照常按 `next_action` 继续；失败时返回新的结构化
-   明细，回到第 1 步。修不动时如实告诉用户卡在哪里，不要反复空跑重试。
-
-用户在 Web 项目页点「重试迁移」时，请求文本会被填进对话输入框由用户自己发送——收到它就走上面
-这条路径。
+项目数据升级失败会阻断生成和正式写入。`next_action.type` 为 `retry_project_migration` 时，按 [h3-prompt-writing 的升级修复规则](../../h3-prompt-writing/references/project-migration.md) 核对明细、修复并重试。
 
 ## 受控动作表
 
@@ -112,7 +89,7 @@ ID 参数时，前者传入，后者必须**省略该参数**，不得把 `[]` �
 | `confirm_script_plan` | `mcp__juling__confirm_script_review` |
 | `generate_script` | dispatch `create-episode-script` 子智能体（ad 直接调 `mcp__juling__generate_episode_script`） |
 | `add_script_items` | 正式脚本为空：引导用户在 Web 端添加条目，或经 `mcp__juling__patch_episode_script` 插入 |
-| `author_prompts` | 正式剧本里有待编写条目，`requested_ids` 列出这些条目：按 `generate-script` 技能编写全部待编写条目。既有分镜由 Agent 写并提交，参考生视频用 `mcp__juling__generate_episode_script` |
+| `author_prompts` | 正式剧本里有待编写条目，`requested_ids` 列出这些条目：按 [h3-prompt-writing 的脚本正文](../../h3-prompt-writing/references/script-authoring.md) 编写全部待编写条目。既有分镜由 Agent 写并提交，参考生视频用 `mcp__juling__generate_episode_script` |
 | `generate_asset_sheets` | dispatch `generate-assets` 子智能体，调用 `mcp__juling__generate_assets({"episode_id": <args.episode_id>})` 一次生成本集引用、仍缺资产图的资产。因缺少 description 记为 `blocked` 的资产（`fix_input`）：依据原文写好描述，经 `mcp__juling__patch_project` 补上后重跑同一调用；原文没有依据时向用户确认描述，或请用户在 Web 端上传资产图。衍生报 `generation_dependency_failed` / `derivative_owner_sheet_missing` 时先解决本体资产图 |
 | `generate_storyboards` | dispatch `generate-assets` 子智能体，调用 `mcp__juling__generate_storyboards` 并传 `segment_ids` |
 | `generate_grid` | dispatch `generate-assets` 子智能体，调用 `mcp__juling__generate_grid`，不传 `scene_ids`（缺失即生成）；联合图就绪后经用户审阅同意，再调 `mcp__juling__split_grids` |

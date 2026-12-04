@@ -15,7 +15,7 @@ from lib.infra.env_init import PROJECT_ROOT
 SKILL_AGENT_PATHS = {
     name: f".claude/skills/{skill}/agents/{name}.md"
     for skill, names in (
-        ("generate-script", (
+        ("h3-prompt-writing", (
             "create-episode-script", "normalize-drama-script", "split-narration-segments", "split-reference-video-units",
         )),
         ("generate-assets", ("generate-assets", "review-images")),

@@ -3,7 +3,7 @@
 为项目的角色、场景、道具、商品创建资产图，保证整个视频中视觉元素的一致性。
 图像供应商由项目设置选择（不锁定具体 backend）。
 
-> Prompt 编写原则详见 `.claude/skills/generate-script/references/generation-modes.md` 的"Prompt 语言"章节。
+> Prompt 编写原则详见 `.claude/skills/h3-prompt-writing/references/generation-modes.md` 的"Prompt 语言"章节。
 
 ## 共同约定
 

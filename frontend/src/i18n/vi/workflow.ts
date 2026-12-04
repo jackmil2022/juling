@@ -158,7 +158,6 @@ export default {
   'next_title_wait_for_episode_planning': 'Đang lập kế hoạch tập',
   'next_detail_wait_for_episode_planning': 'AI đang lập kế hoạch tập theo từng đoạn, trạng thái sẽ tự cập nhật khi xong.',
   'act_view_planning_progress': 'Xem tiến độ lập kế hoạch',
-  'agent_prefill_generate_script': 'Tạo kịch bản cho {{episodeRef}} theo ý tưởng và sản phẩm',
   'agent_prefill_add_script_items_storyboard': 'Thêm phân cảnh vào kịch bản chính thức của {{episodeRef}}',
   'agent_prefill_add_script_items_unit': 'Thêm đơn vị video vào kịch bản chính thức của {{episodeRef}}',
   'agent_prefill_repair_video_units': 'Sửa {{ids}} của {{episodeRef}} để có thể tạo video',
