@@ -12,7 +12,9 @@ from pathlib import Path
 from lib.infra.ffmpeg import ffmpeg_executable, local_file_input
 from lib.infra.subprocess_deadline import SubprocessDeadlineExceeded, run_with_deadline
 
-ROOT = Path(__file__).resolve().parents[3] / "third_party" / "editing"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+ROOT = _REPO_ROOT / "agent/profile/.claude/skills/video-production/resources/upstream"
+_FFMPEG_RUNTIME = _REPO_ROOT / "desktop/ffmpeg"
 
 
 class EditingSkillError(RuntimeError):
@@ -20,9 +22,9 @@ class EditingSkillError(RuntimeError):
 
 
 async def run_skill(checkout: str, args: list[str], workspace: Path, *, python_root: Path | None = None):
-    if not (ROOT / "installed" / checkout).is_file() or not (ROOT / checkout).is_dir():
-        raise EditingSkillError(f"{checkout} 尚未安装，请运行 desktop/build.ps1。")
-    runtime = ROOT / "runtime"
+    if not (ROOT / checkout).is_dir():
+        raise EditingSkillError(f"内置剪辑资源缺失：{checkout}。")
+    runtime = _FFMPEG_RUNTIME
     if not all((runtime / name).is_file() for name in ("ffmpeg.exe", "ffprobe.exe")):
         raise EditingSkillError("剪辑 Skill 的 FFmpeg 工具未安装，请运行 desktop/build.ps1。")
     env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}

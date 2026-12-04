@@ -56,6 +56,9 @@ frontend/test-results/
 frontend/playwright-report/
 *.tsbuildinfo
 
+# Desktop FFmpeg runtime
+/desktop/ffmpeg/
+
 # Git backup
 .git.backup
 

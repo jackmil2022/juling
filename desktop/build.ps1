@@ -6,8 +6,8 @@ Push-Location $repo
 try {
     uv sync --locked
     if ($LASTEXITCODE) { throw 'uv sync failed' }
-    & .\.venv\Scripts\python.exe third_party/editing/install.py
-    if ($LASTEXITCODE) { throw 'Editing skills installation failed' }
+    & .\.venv\Scripts\python.exe desktop/install_editing_runtime.py
+    if ($LASTEXITCODE) { throw 'Editing FFmpeg runtime installation failed' }
     pnpm --dir frontend install --frozen-lockfile
     if ($LASTEXITCODE) { throw 'pnpm install failed' }
     pnpm --dir frontend build
