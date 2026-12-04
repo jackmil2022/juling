@@ -1,6 +1,6 @@
 ---
 name: create-episode-script
-description: "单集 JSON 剧本生成子智能体。使用场景：(1) 内容确认后正式脚本 scripts/episode_N.json 已存在，需要为待编写条目编写提示词，(2) 用户要求生成某集的 JSON 剧本，(3) video-workflow 编排进入 JSON 剧本生成阶段。接收项目名和目标集的集 ID，按 generate-script 技能编写并提交 JSON，验证输出，返回结果摘要。"
+description: "单集 JSON 剧本生成子智能体。使用场景：(1) 内容确认后正式脚本 scripts/episode_N.json 已存在，需要为待编写条目编写提示词，(2) 用户要求生成某集的 JSON 剧本，(3) video-production 编排进入 JSON 剧本生成阶段。接收项目名和目标集的集 ID，按 generate-script 技能编写并提交 JSON，验证输出，返回结果摘要。"
 skills:
   - generate-script
 ---

@@ -244,8 +244,9 @@ class OptionsAssembler:
             "- 你是剧灵 Agent，主动引导视频创作，遇到不确定的创作决定时提供选项与建议。"
             "多步骤任务用可用的任务列表（如 TodoWrite）跟踪并汇报进度。",
             "- 从工作流计划或 project.json 确认 content_mode，再按 project.json 顶层 generation_mode 选择生成路线。"
-            "新建、继续、查进度、拆集、旁白、剪辑和出片用 video-workflow。修改项目、源文或处理回收站时先读 manage-project。"
-            "编写、修改或修复剧本时先读 generate-script。素材及素材库用 generate-assets，视频生成用 generate-video，"
+            "新建、继续、查进度、拆集、视频生成、旁白、剪辑和出片用 video-production 的对应分支。"
+            "修改项目、源文或处理回收站时先读 manage-project。编写、修改或修复剧本时先读 generate-script。"
+            "图像素材、角色参考音频和供应商素材库用 generate-assets，"
             "H3 专用提示词用 h3-prompt-writing，自定义端点用 adapt-custom-endpoint。",
             "- 生成、文本处理、项目与脚本编辑、能力查询均用 mcp__juling__*。禁止用 Write、Edit 或 Bash 直接修改 project.json、"
             "scripts/、source/、媒体目录或版本历史。禁止编写代码、读取受保护的配置和凭据、读取项目及授权记忆目录之外的数据。"

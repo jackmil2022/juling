@@ -23,7 +23,7 @@
 **本文档不再复述一张按创作类型或生成模式展开的步骤表。** 哪些步骤适用、顺序如何、当前停在哪一步、
 脚本规划该 dispatch 哪个子智能体，一律读 `mcp__juling__get_workflow_plan` 的 `steps[]` 与
 `next_action`（`prepare_script_plan` 的 `next_action.args.preprocessor` 就是权威的脚本规划子智能体名）。
-读法见 [workflow-plan.md](../../video-workflow/references/workflow-plan.md)。
+读法见 [workflow-plan.md](../../video-production/references/workflow-plan.md)。
 
 上表只解释**数据结构与 schema 的差异**：同一步骤在不同组合下操作的是哪种主结构、哪个中间文件、
 哪份 schema、视觉参考从哪来。两条生成模式的差别落在这里，不落在「跳过哪一步」上。
@@ -42,7 +42,7 @@
 - **单分镜时长**（storyboard，含 grid_storyboard）：取值必须在模型 `supported_durations` 内；项目 `default_duration` 非 null 时作默认值（项目创建时按 content_mode 写入 project.json），为 null 时由脚本规划按内容节奏自行取值
 - **单集目标时长**（非 ad 项目）：项目 `episode_target_duration` 非 null 时，脚本规划据它决定本集拆多少个分镜 / 视频单元；未显式设 `episode_target_units` 时，分集规划也按它经口播语速折算出每集塞多少原文。两处均为软目标，内容不足宁少拆、内容确实需要可超出，超出只提示不阻断
 - **单个视频单元时长**。一个视频单元对应一次生成调用。剧情和解说从引用状态对应的生效档位选 4–20 秒内的值。子智能体通过 `mcp__juling__get_video_capabilities` 查 `reference_unit_durations.with_references` 和 `.without_references`。已有单元以 `reference_unit_durations.units` 中按可用参考图判定的档位为准，缺图引用由 `problems` 和 `unavailable_references` 指出。装不下时重拆视频单元。广告按 `target_duration` 规划总时长，每单元取 4–20 秒的整数编排时长，生成预检映射供应商档位。
-- **剪辑与出片**。全部模式按 `/video-workflow` 的剪辑分支在时间线上衔接并出成片。Veo 3.1 extend 每次固定增加 7 秒，只用于延长单个片段，不用于串联镜头。
+- **剪辑与出片**。全部模式按 [`video-production` 的剪辑正文](../../video-production/references/timeline-editing.md)在时间线上衔接并出成片。Veo 3.1 extend 每次固定增加 7 秒，只用于延长单个片段，不用于串联镜头。
 - **BGM**：生成端已在视频 prompt 末尾自动追加 `Avoid: BGM、文字字幕、水印`，无需手动追加，prompt 里也不要描述 BGM / 配乐
 
 ## Prompt 语言

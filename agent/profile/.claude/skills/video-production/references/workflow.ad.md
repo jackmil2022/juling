@@ -41,20 +41,9 @@
    - `next_action.type == "generate_storyboards"` → 调
      `mcp__juling__generate_storyboards({"script": target.script_filename, "segment_ids": requested_ids})`
    - 参考图写入后，按[分镜参考图正文](../../generate-assets/references/storyboard-generation.md)的「审核检查点：审图」派发 `review-images` 审图，把审图报告交给用户确认
-   - `next_action.type == "confirm_request_duration"` → 按 `admission.confirmation.tiers[]` 逐档位展示
-     涉及的视频单元与费用，确认后经 `confirmed_request_durations` 带回下一次 `mcp__juling__get_workflow_plan`
-   - `next_action.type == "generate_videos"` → 先看 `plan.steps[].admission.decision`：只有 `admitted`
-     才入队，`blocked` / `confirmation_required` 时**一个任务都不入队**，逐视频单元报告 `unit_id`、
-     `problems[].code`、原因与 `problems[].action`（被 `blocked_unit_ids` 连累的视频单元带
-     `generation_batch_admission_withheld`，如实说明不是它自身有问题）；修掉被拒视频单元后整批重来，
-     不拆批先跑通过的那一半。入队时若 `requested_ids` 非空则调
-     `mcp__juling__generate_videos({"script": target.script_filename, "target": {"scope": "selected", "ids": requested_ids}, "force": true})`；
-     `requested_ids` 为空时才调 `mcp__juling__generate_videos({"script": target.script_filename, "target": {"scope": "episode", "episode_id": target.episode}})`。
-     返回后按逐 ID 分账陈述结果（`succeeded` / `failed` / `blocked` / `skipped`），并把 workflow 步骤
-     状态、队列任务、供应商 checkpoint、产物时效四轴分开说——「任务成功」不等于「当前产物有效」；
-     stale 产物照常可用，是否重做由用户决定，不自动删除或重生已付费产物
+   - `confirm_request_duration` 和 `generate_videos` 统一按[视频生成正文的计划内执行规则](video-generation.md#在项目编排中生成)处理，由主 Agent 调用工具。
    - 带货项目走参考图生视频时，先审核商品分镜保真度，再产生视频费用；通用短片没有商品分镜，不设这道审核。
-   - 分镜路线遇到 `storyboard_video_*` 阻断，按 `generate-video` skill 让 Agent 逐镜做图生图融合、补齐说话人音色；超时或融合后仍超槽位则拆分镜，修复后重新读取计划。
+   - 分镜融合超时或融合后仍超槽位时，按[视频生成正文](video-generation.md#生成前检查)拆镜，再刷新计划。
    - 参考生视频按自包含视频单元生成，跳过分镜；参考图在执行期按正文 `@[名称]` 的首次提及顺序解析，商品与角色、场景、道具同规则。用户不满意时按 `unit_id` 点名重做。
 
 8. **剪辑**：TTS 配音项目（`plan.status.artifacts.audio.missing_ids` 非空）先按[旁白配音](narration-audio.md)
@@ -79,4 +68,4 @@
 - storyboard 广告以 `shots[]` 为唯一真相源；reference 广告以自包含 `video_units[]` 为唯一真相源。
 - 分镜使用 `E1S{n}` 格式的 `shot_id`，用 `voiceover_text` 存口播，用 `section` 标注段落。带货可按时长分配 `hook`、`pain_point`、`product_reveal`、`selling_point`、`demo`、`trust`、`price_promo`、`cta`。通用短片按内容节奏组织段落。
 - 参考生视频单元自持引用语法正文、编排时长、生成资产与规划状态。单元不保存 `section`、`voiceover_text` 或 `speech_mode`。编辑这些字段后刷新计划。
-- 视频单元改序与字段修复使用 `patch_episode_script`，视频生成使用 `generate-video` skill。
+- 视频单元改序与字段修复使用 `patch_episode_script`，视频生成按[视频生成正文](video-generation.md)执行。

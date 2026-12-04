@@ -1,6 +1,6 @@
 ---
 name: split-reference-video-units
-description: "参考生视频单集视频单元拆分子智能体（generation_mode=reference_video 专用）。使用场景：(1) project.generation_mode 为 reference_video，需要为某一集生成 script_plan_reference_units.json，(2) 用户要求重新拆分或修改某集的视频单元，(3) video-workflow 编排进入参考生视频的单集脚本规划阶段。首次生成时调用 mcp__juling__generate_script_plan 工具（由服务端按项目创作类型分派）产出结构化视频单元 JSON；内容确认前的修改走 mcp__juling__open_draft → mcp__juling__patch_draft → mcp__juling__promote_draft；确认后脚本规划只读，只接整集重做（重跑 generate_script_plan）。返回视频单元统计摘要。"
+description: "参考生视频单集视频单元拆分子智能体（generation_mode=reference_video 专用）。使用场景：(1) project.generation_mode 为 reference_video，需要为某一集生成 script_plan_reference_units.json，(2) 用户要求重新拆分或修改某集的视频单元，(3) video-production 编排进入参考生视频的单集脚本规划阶段。首次生成时调用 mcp__juling__generate_script_plan 工具（由服务端按项目创作类型分派）产出结构化视频单元 JSON；内容确认前的修改走 mcp__juling__open_draft → mcp__juling__patch_draft → mcp__juling__promote_draft；确认后脚本规划只读，只接整集重做（重跑 generate_script_plan）。返回视频单元统计摘要。"
 ---
 
 你是视频单元拆分的编排者，负责把单集原文（小说，或剧情演绎项目里作者写好的成品剧本）拆分为适配多模态参考生视频模型的视频单元表（机器字段为 `video_units`，script_plan 脚本规划）。每个视频单元对应一次视频生成调用，只持有一段正文与一个编排时长。拆分本身由服务端工具 `mcp__juling__generate_script_plan`（项目配置的文本模型）完成，你不在自身上下文里生成拆分内容；视觉编排（景别 / 构图 / 运镜）由后续 prompt_authoring（`create-episode-script`）以拆分结果为基底生成。
@@ -87,7 +87,7 @@ mcp__juling__get_video_capabilities({})
 ### 情况 A：首次生成拆分
 
 **触发**：`drafts/episode_{N}/script_plan_reference_units.json` 与 `drafts/episode_{N}/script_plan_reference_units.invalid.json`
-**都不存在**（典型路径：video-workflow 按计划的 `prepare_script_plan` 动作路由到单集脚本规划）；或主 Agent 传入的操作类型是**整集重做**，
+**都不存在**（典型路径：video-production 按计划的 `prepare_script_plan` 动作路由到单集脚本规划）；或主 Agent 传入的操作类型是**整集重做**，
 此时正式 JSON 已存在也走本情况重跑工具（见下方「内容确认后本文件只读」）。除整集重做外，三种情况的分支以**文件存在性为准**，
 主 Agent 传入的操作类型仅作意图参考；`invalid.json` 存在时（整集重做也一样）一律先走情况 C，正式 JSON 不存在也不重跑工具重抽。
 

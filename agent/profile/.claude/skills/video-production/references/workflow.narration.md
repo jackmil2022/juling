@@ -1,4 +1,4 @@
-<!-- mode: drama -->
+<!-- mode: narration -->
 
 # 视频工作流编排
 
@@ -17,8 +17,8 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 ### 新项目
 
 1. 请用户在 Web 端创建项目，指定 `content_mode`（narration / drama）与 `generation_mode`（storyboard / reference_video）。两者创建后不可变更，Agent 无写入权限。
-2. 用 Read 读取 `project.json`，确认 `title`、`content_mode`、`generation_mode`；当前会话的 `content_mode` 为 `drama`。
-3. 请用户在 Web 端上传小说文本（整本源文），或经 `mcp__juling__upload_source` 写入；直接放进 `source/` 而未登记的文件不是源文。用户给的是写好的成品剧本时，经工具登记要带 `source_kind=screenplay`，缺省按小说
+2. 用 Read 读取 `project.json`，确认 `title`、`content_mode`、`generation_mode`；当前会话的 `content_mode` 为 `narration`。
+3. 请用户在 Web 端上传小说文本（整本源文），或经 `mcp__juling__upload_source` 写入；直接放进 `source/` 而未登记的文件不是源文
 4. **上传后自动生成项目概述**（synopsis、genre、theme、world_setting）
 
 > 标准项目子目录由 `create_project()` 自动建好：`source/`、`scripts/`、`drafts/`、`characters/`、`scenes/`、`props/`、`storyboards/`、`grids/`、`videos/`、`reference_videos/`、`thumbnails/`、`output/`。
@@ -38,6 +38,8 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 目标集 ID 取 `plan.status.target.episode`（下文路径与参数里的 N），把 `next_action.args` 与 `requested_ids` 原样带入对应动作。Read / Glob 只读取执行该动作所需的内容；不另建状态机，不用空资产 bucket、文件名、旧文件是否存在或对话记忆推翻计划。
 
 按 `next_action.type` 找下文同名小节；未单列的动作（如 `resolve_draft`、`start_blank_script`、`add_script_items`）按受控动作表执行。`none` 时有 `blockers` 就展示并停止变更；`steps` 中 `edit` 为 `completed` 则已完成，否则告知 `status.issues` 和 `status.content`。点名操作见「灵活入口」。
+
+> 批量旁白配音不由 `next_action` 驱动，何时触发见「批量旁白配音」节。
 
 ---
 
@@ -63,7 +65,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 **用户已自行分集时不走本节**：用户拆好的每集原文逐集经 `mcp__juling__upload_source`（`role=episode`）登记为自带原文的集，或在集页直接填写；这些集不参与分集规划，计划逐集直接进入脚本规划。把每一集原样登记为一集，保持用户给出的分集与先后；合并成全本再用 `plan_episodes` 重切只在用户明确要求重新切分时才做。分集规划与重置只动切自整本源文的集，自带原文与无原文的集原样保留。
 
-分集规划由服务端工具完成：工具内部按整本源文文件清单（`whole_source_files`）的顺序，从最后一个切出集的结尾起读一个源文窗口，调用项目配置的文本模型一次规划出窗口内所有剧情弧完整的集（标题/钩子/原文范围 + 分集大纲：故事节点与下集预告），在同一把项目锁内写账本、派生 `source/episode_{N}.txt` 并清理残留派生文件。**主 Agent 只调一次工具、只收摘要**——不读小说原文、不自行选切分点：
+分集规划由服务端工具完成：工具内部按整本源文文件清单（`whole_source_files`）的顺序，从最后一个切出集的结尾起读一个源文窗口，调用项目配置的文本模型一次规划出窗口内所有剧情弧完整的集（标题/钩子/原文范围），在同一把项目锁内写账本、派生 `source/episode_{N}.txt` 并清理残留派生文件。**主 Agent 只调一次工具、只收摘要**——不读小说原文、不自行选切分点：
 
 1. 规划前快速核对 `project.json`：
    - `source_language` 是否与源文实际语言一致。优先级：**用户显式配置 > 自动推断**（正常路径由 overview 生成自动落盘）；发现不一致时**提醒用户（WARN）、说明后果并建议修正**（错误配置会使规划的体量度量与语言前提失真），用户未修正时按显式配置继续，不阻塞流程。字段缺失或经用户确认有误时，走 `mcp__juling__patch_project({"settings": {"source_language": "en"|"vi"|"zh"}})` 写入
@@ -102,7 +104,7 @@ dispatch prompt 通用参数：项目名称、项目路径、目标集的集 ID�
 
 **内容确认后的内容修改在正式脚本上做**：内容确认把脚本规划整集转为正式脚本 `scripts/episode_{N}.json`，此后正式脚本是该集内容的唯一真相源，脚本规划只读（Web 端保存，以及 Agent 取回、修改、晋升编辑副本，都返回 `script_plan_confirmed`）。
 
-- **修改内容**：用户要改分镜台词 `utterances` 与对应原文 `source_text`，或参考生视频单元正文 `text` 与对应原文 `source_text` 时，先 `mcp__juling__get_episode_script` 取正文与 revision，再用一次 `mcp__juling__patch_episode_script` 的 `update` 写回，不改脚本规划、不重跑编写。写入的非空对应原文须是本集源文 `source/episode_{N}.txt` 的逐字子串（空白归一后比对，可截取首尾、中间不得删改；本集源文缺失时比对项目源文），项目有源文时服务端校验，不符以 `source_text_not_verbatim` 拒绝；清空对应原文不校验。分镜改了台词后若要让提示词跟上，由用户决定是否用 `generate_episode_script` 带 `entry_ids` 与 `rewrite: true` 显式重写这几条；参考生视频的编写会改写单元正文，对刚改过正文的单元显式重写会覆盖这次修改，须先向用户说明
+- **修改内容**：用户要改分镜旁白正文 `novel_text`，或参考生视频单元正文 `text` 与对应原文 `source_text` 时，先 `mcp__juling__get_episode_script` 取正文与 revision，再用一次 `mcp__juling__patch_episode_script` 的 `update` 写回，不改脚本规划、不重跑编写。写入的非空对应原文须是本集源文 `source/episode_{N}.txt` 的逐字子串（空白归一后比对，可截取首尾、中间不得删改；本集源文缺失时比对项目源文），项目有源文时服务端校验，不符以 `source_text_not_verbatim` 拒绝；清空对应原文不校验。分镜改了旁白正文后若要让提示词跟上，由用户决定是否用 `generate_episode_script` 带 `entry_ids` 与 `rewrite: true` 显式重写这几条；参考生视频的编写会改写单元正文，对刚改过正文的单元显式重写会覆盖这次修改，须先向用户说明
 - **整集重做**：只有用户要推倒整集时，才重新 dispatch 脚本规划子智能体（操作类型写「整集重做」）重跑脚本规划。新的脚本规划写出后本集内容确认回到待确认（计划的 `gates.script_plan_review.state` 为 `pending`），但旧正式脚本仍在用，计划不会停在 `confirm_script_plan`，`next_action` 照常指向旧正式脚本的下游动作；整集重做时不要跟随它，也不要调 `generate_episode_script`——它会去编写即将被覆盖的旧正式脚本，按下述流程直接调 `confirm_script_review`。该集已有正式脚本时确认就是覆盖：`confirm_script_review` 返回 `script_overwrite_required`，回执正文是服务端生成的丢失清单（与 Web 确认框同一份文本，含配音、尾帧、宫格归属）。先把清单原文转述给用户，得到明确同意后，才以 `overwrite_revision=params.script_overwrite.revision` 重新确认；覆盖后全部条目待编写
 - **提示词编写**：`generate_episode_script` 默认补缺，已有的图片 / 视频提示词（包括用户手写的）原样保留；`entry_ids` 只划定范围，只在用户明确要求覆盖某几条时再加 `rewrite: true`，并按回执的丢失清单取得同意后传回令牌
 
@@ -126,7 +128,7 @@ dispatch prompt 通用参数：项目名称、项目路径、目标集的集 ID�
 ## `generate_asset_sheets`：本集资产图
 
 **触发**：`next_action.type == "generate_asset_sheets"`，`next_action.args.episode_id` 是目标集的集 ID。
-资产随内容确认登记，空资产 bucket 是合法状态，不得据此回退。
+资产随内容确认登记，空资产 bucket 是合法状态，不得据此回退。无论用户在界面还是对话中完成确认，继续工作时先调用 `mcp__juling__list_pending_assets({"episode_id": N})` 核对缺图情况。点名本集仍缺角色图的新出镜人物，提醒用户先生成角色资产图；已有授权（含全自主模式）则按本集名单生成，不重复询问。无缺图角色不提示。
 
 「本集引用了哪些资产」由服务端算：按集 ID 调一次 `generate_assets`，服务端生成本集引用、仍缺资产图的全部资产
 （角色 / 场景 / 道具 / 商品及衍生），与 Web 集层「生成待生成的资产」同一份名单；衍生与本体同批，本体图生成成功后才提交衍生。
@@ -177,39 +179,7 @@ dispatch `generate-assets` 子智能体：
 
 **触发**：`next_action.type == "generate_videos"`
 
-入队前计划可能先交回 `confirm_request_duration`：整批准入判定要求确认申请档位。按
-`admission.confirmation.tiers[]` 逐档位展示涉及的视频单元与费用，取得确认后经
-`confirmed_request_durations` 带回下一次 `mcp__juling__get_workflow_plan`（见
-[workflow-plan](workflow-plan.md)）。
-
-只有 `plan.steps[].admission.decision == "admitted"` 才入队；`blocked` 或 `confirmation_required` 时
-**一个任务都不入队**。此时逐视频单元报告 `admission.units[]` 的 `unit_id`、`problems[].code`、原因与
-`problems[].action`；被别人挡住的视频单元带 `generation_batch_admission_withheld`，如实说明是被
-`blocked_unit_ids` 连累而非自身有问题。修掉被拒视频单元后**整批重来**，不拆批先跑通过的那一半，
-否则会重复提交已经付过费的视频单元。
-
-分镜路线遇到 `storyboard_video_*` 阻断，按 `generate-video` skill 修复：Agent 逐镜做图生图融合、补齐对应角色音色；超时或融合后仍超槽位时用 `patch_episode_script.split`。修复后重新读取计划，不绕过预检。
-
-**dispatch `generate-assets` 子智能体**：请求选择语义与 Web 完全一致。计划里的 `requested_ids` 总是数组：
-非空表示**点名强制重做（必然计费）**；`[]` 表示计划未点名，应在工具调用中**省略 ID 参数**以只补缺。
-工具入参显式空数组非法，绝不能把计划的 `[]` 原样传给工具。按这两种计划值二选一，不要两个工具都试：
-
-```text
-dispatch `generate-assets` 子智能体：
-  任务类型：video
-  项目名称：{project_name}
-  工具调用：
-    requested_ids 非空 →
-      mcp__juling__generate_videos({"script": target.script_filename, "target": {"scope": "selected", "ids": requested_ids},
-                                             "force": true})
-    requested_ids == []（计划未点名；工具调用不传 scene_ids）→
-      mcp__juling__generate_videos({"script": target.script_filename, "target": {"scope": "episode", "episode_id": target.episode}})
-  验证方式：重新读取 target.script，检查各分镜的 video_clip 字段
-```
-
-返回后按逐 ID 分账陈述结果（`succeeded` / `failed` / `blocked` / `skipped`），并把 workflow 步骤状态、
-队列任务、供应商 checkpoint、产物时效四轴**分开说**——「任务成功」不等于「当前产物有效」。
-stale 产物照常可预览、可导出、可参与成片，是否重做由用户明确决定；不自动删除、覆盖或重生已付费产物。
+统一按[视频生成正文的计划内执行规则](video-generation.md#在项目编排中生成)处理档位确认、准入阻断、派发和结果核对。分镜融合超时或融合后仍超槽位时，按视频生成正文的「生成前检查」拆镜，再刷新计划。
 
 ---
 
@@ -217,13 +187,47 @@ stale 产物照常可预览、可导出、可参与成片，是否重做由用�
 
 **触发**：`next_action.type == "create_edit_timeline"`，本集视频已齐、还没有剪辑时间线。
 
-TTS 配音项目（`plan.status.artifacts.audio.missing_ids` 非空）先补齐缺失的旁白配音：按[旁白配音](narration-audio.md)
-调 `mcp__juling__generate_narration_audio({"script": target.script_filename})`，不带 `segment_ids`。项目选择
-TTS 即已授权，无需另行确认。剪辑时间线一建好这一步就完成，之后工作流不会再回到这里补配音。
+TTS 配音项目（`plan.status.artifacts.audio.missing_ids` 非空）先按「批量旁白配音」节补齐缺失配音。剪辑时间线一建好
+这一步就完成，之后工作流不会再回到这里补配音。
 
 再调 `mcp__juling__create_timeline({"from": "script", "episode": target.episode, "name": "完整版"})` 按脚本
 机械新建一条剪辑时间线，至少有一条剪辑时间线，这一步即完成。之后按[剪辑正文](timeline-editing.md)在它上面剪辑，
 只在用户要求时出成片或导出剪映草稿。
+
+---
+
+## 批量旁白配音
+
+**触发**：TTS 项目首轮自动剪辑时补齐缺失配音，或用户明确要求生成旁白配音；项目选择 TTS 即已授权
+首次补齐，无需另行确认，stale 配音仅按用户要求重合成。后期配音项目若要生成旁白配音，先请用户在
+项目设置里改为 TTS 配音。它不由计划的 `next_action` 驱动，也不拦住视频生成；
+`plan.status.artifacts.audio` 在 TTS 项目报告缺失或 stale，后期配音项目为 `not_applicable`。
+
+旁白配音以各段 `novel_text` 原文逐段合成语音，只依赖剧本、独立于参考图/视频：
+用户要求时可在 `generate_script` 产出剧本后随时执行。
+
+`generation_mode == "reference_video"` **只跳过参考图**：参考生视频没有按段批量 TTS 的
+入口（无 `segments[]`），旁白配音按视频单元逐个生成。
+
+**dispatch `generate-assets` 子智能体**：
+
+```text
+dispatch `generate-assets` 子智能体：
+  任务类型：narration_audio
+  项目名称：{project_name}
+  工具调用：
+    全集补齐：
+      mcp__juling__generate_narration_audio({"script": target.script_filename})
+    用户点名重合成的段（换音色/语速后）：
+      mcp__juling__generate_narration_audio({"script": target.script_filename,
+                                              "segment_ids": [点名的段 ID]})
+  验证方式：重新读取 target.script，检查各段 generated_assets.narration_audio 字段
+```
+
+**重合成必须带 `segment_ids`。** 省略该参数是「只补缺失」，而 stale 音频算可复用、会被
+跳过——不带 ID 重合成等于什么都没做。
+
+中断后重新 dispatch 全集补齐的那条调用即可断点续传——已有音频的段自动跳过，只补缺失段。
 
 ---
 

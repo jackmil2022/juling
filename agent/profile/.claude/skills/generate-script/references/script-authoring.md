@@ -122,7 +122,7 @@ MCP 工具内部通过 `ScriptGenerator` 完成以下步骤：
 
 打印将发送给文本模型的完整 prompt 文本，不调用 API、不写文件。用于检查 prompt 质量和长度。
 
-> 模式矩阵和数据路径见 [生成模式](generation-modes.md)，广告的执行顺序见项目内 `.claude/skills/video-workflow/references/workflow.md`。
+> 模式矩阵和数据路径见 [生成模式](generation-modes.md)，广告的执行顺序见项目内 `.claude/skills/video-production/references/workflow.md`。
 
 ## 修改正式剧本
 

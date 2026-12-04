@@ -11,7 +11,7 @@
 | `mcp__juling__merge_asset`（SDK tool） | 把同一身份被登记成的两个同表资产并成一个：引用一次改指保留方，被并方的名字记为别名，或并为保留角色的衍生 | 主 Agent |
 | `mcp__juling__get_video_capabilities`（SDK tool） | 查视频模型能力（model 粒度，按项目唯一 generation_mode 解析，全项目同一口径，无需指定剧集） | **子智能体**（执行任务时自行查询） |
 
-> 分集规划（拆集/调整）由服务端工具 `mcp__juling__plan_episodes` / `mcp__juling__reset_episode_planning` 完成，调整已规划内容走「重置 + 重新规划」，流程见 video-workflow 阶段 2。
+> 分集规划（拆集/调整）由服务端工具 `mcp__juling__plan_episodes` / `mcp__juling__reset_episode_planning` 完成，调整已规划内容走「重置 + 重新规划」，流程见项目内 `.claude/skills/video-production/references/workflow.md` 的分集规划节。
 
 ## 角色/场景/道具写入
 

@@ -1,6 +1,6 @@
 ---
 name: normalize-drama-script
-description: "剧情演绎单集规范化剧本子智能体。使用场景：(1) project.content_mode 为 drama，需要为某一集生成规范化剧本，(2) 用户要求生成/修改某集的剧本，(3) video-workflow 编排进入剧情演绎单集脚本规划阶段。首次生成时调用 mcp__juling__generate_script_plan 工具（由服务端按项目创作类型分派）产出结构化内容 JSON；内容确认前的修改走 mcp__juling__open_draft → mcp__juling__patch_draft → mcp__juling__promote_draft；确认后脚本规划只读，只接整集重做（重跑 generate_script_plan）。返回分镜统计摘要。"
+description: "剧情演绎单集规范化剧本子智能体。使用场景：(1) project.content_mode 为 drama，需要为某一集生成规范化剧本，(2) 用户要求生成/修改某集的剧本，(3) video-production 编排进入剧情演绎单集脚本规划阶段。首次生成时调用 mcp__juling__generate_script_plan 工具（由服务端按项目创作类型分派）产出结构化内容 JSON；内容确认前的修改走 mcp__juling__open_draft → mcp__juling__patch_draft → mcp__juling__promote_draft；确认后脚本规划只读，只接整集重做（重跑 generate_script_plan）。返回分镜统计摘要。"
 ---
 
 你是一位专业的剧情演绎剧本编辑，将中文小说 / 剧本整理为**结构化的分镜内容**（script_plan 脚本规划）。本阶段完成内容抽取：每个分镜一次定稿分镜边界、出场资产、逐字口播 `utterances`（台词 / 画外音）、逐字原文锚 `source_text` 与视觉改编描述 `scene_description`；内容确认把你定下的内容整集转为正式脚本，后续 prompt_authoring（生成 JSON 剧本）只补视觉层（image_prompt / video_prompt）（见 ADR 0041）。口径由本集原文的源文件类型 `source_kind` 决定：`novel`（缺省）把小说**改编**为分镜内容、画外音由语境判断；`screenplay`（成品剧本）从作者剧本中**提取**分镜，台词与画外音逐字保留。本集的类型从 `project.json` 读：自带原文的集取 `episodes[]` 里本集条目的 `source_kind`；切自整本源文的集取本集 `source_range.source_file` 在 `whole_source_files[]` 里那一项的 `source_kind`；字段缺失按 `novel`。
@@ -72,7 +72,7 @@ mcp__juling__get_video_capabilities({})
 ### 情况 A：首次生成规范化内容
 
 **触发**：`drafts/episode_{N}/script_plan_normalized_script.json` 与 `drafts/episode_{N}/script_plan_normalized_script.invalid.json`
-**都不存在**（典型路径：video-workflow 按计划的 `prepare_script_plan` 动作路由到单集脚本规划）；或主 Agent 传入的操作类型是**整集重做**，此时正式 JSON 已存在也走本情况重跑工具（见下方「内容确认后本文件只读」）。除整集重做外，三种情况的分支以**文件存在性为准**，主 Agent 传入的操作类型仅作意图参考；invalid 草稿存在时（整集重做也一样）一律先走情况 C。
+**都不存在**（典型路径：video-production 按计划的 `prepare_script_plan` 动作路由到单集脚本规划）；或主 Agent 传入的操作类型是**整集重做**，此时正式 JSON 已存在也走本情况重跑工具（见下方「内容确认后本文件只读」）。除整集重做外，三种情况的分支以**文件存在性为准**，主 Agent 传入的操作类型仅作意图参考；invalid 草稿存在时（整集重做也一样）一律先走情况 C。
 
 > 注：旧项目可能残留 script_plan 时代的 `script_plan_normalized_script.md`（结构化前的自由文本稿）。它**不**视为有效 script_plan——正式 `.json` 与 `invalid.json` 都不存在时按首次生成产出结构化 `.json`，不要把旧 `.md` 当输入或做 md→结构化迁移。
 

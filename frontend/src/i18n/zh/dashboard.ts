@@ -2649,6 +2649,7 @@ export default {
   'import_confirm_action': '确认导入',
   // Skill display names (single source of truth: agent/profile/.claude/skills/*/SKILL.md
   // 中 user-invocable: true 的 skill；tests/test_frontend_skill_i18n.py 校验三语齐全)
+  'skill_name_video_production': '视频制作',
   'skill_name_video_workflow': '视频创作工作流',
   'skill_name_generate_video': '生成视频',
   'skill_name_generate_assets': '生成图像素材',

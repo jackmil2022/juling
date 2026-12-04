@@ -1,5 +1,13 @@
 # 生成视频
 
+## 在项目编排中生成
+
+在[项目编排](workflow-plan.md)内办理 `generate_videos` 或 `confirm_request_duration` 时，沿用计划的目标剧本、集 ID、`next_action.args` 和 `requested_ids`。单独生成、补齐或重做时跳过本节，按用户指定范围走下述预检；不推进项目的其他步骤。
+
+1. 先看视频步骤的 `steps[].admission`。只有 `decision` 为 `admitted` 才能入队。需要确认时按 `admission.confirmation.tiers[]` 展示涉及的单元、时长和费用；取得确认后带 `confirmed_request_durations` 重查计划，并把同一份档位带入生成调用。被阻断时按「整批准入判定与档位确认」报告逐单元问题；`storyboard_video_*` 按「生成前检查」修复，修改后重查计划，不拆批绕过预检。
+2. `requested_ids` 非空时用 `selected` scope、`ids: requested_ids` 和 `force: true` 执行计划点名的重做；需要新费用时先取得用户同意。`requested_ids` 为空时用 `episode` scope 与 `episode_id: target.episode` 补齐，不传 `ids` 或 `force`。两种范围均使用 `script: target.script_filename`。
+3. 解说和剧情项目只把计划目标参数、MCP 调用和验证方式传给 `generate-assets` 子智能体（任务类型 `video`）；广告和短片由主 Agent 直接调用。拿到批次后按 `poll_after_seconds` 调用 `mcp__juling__get_generation_batch`，到终态再核对剧本的 `generated_assets.video_clip`、按 ID 汇报结果，并重新读取计划。不重复提交在途或已成功的任务。
+
 ## 路由
 
 让 MCP 工具读取 `project.json`，按 `generation_mode` × `content_mode` 分派，并校验剧本骨架：
@@ -68,7 +76,7 @@
 ### 视频与旁白
 
 视频请求只看剧本：一律按视频单元的编排时长申请档位，准入、报价与恢复都与项目的旁白交付方式无关，
-未配置 TTS 的项目照常生成与恢复视频。旁白配音在剪辑阶段按 `/video-workflow` 的旁白配音分支单独生成。
+未配置 TTS 的项目照常生成与恢复视频。旁白配音在剪辑阶段按[旁白配音正文](narration-audio.md)单独生成。
 `generate_videos` 没有 `narration_delivery` 参数，带上会被拒绝。
 
 ### 整批准入判定与档位确认
@@ -85,7 +93,7 @@ mcp__juling__generate_videos({"script": "episode_1.json", "target": {"scope": "e
                                "confirmed_request_durations": {"E1U1": 8}})
 ```
 
-要在提交前先把费用交给用户确认时（如 `/video-workflow` 剪辑分支的勾选清单），带 `"preview": true` 预检：
+要在提交前先把费用交给用户确认时（如[剪辑分支](timeline-editing.md)的勾选清单），带 `"preview": true` 预检：
 同一份准入，不入队，返回逐视频单元的预计费用与档位变化。用户确认后正式提交时原样带上预检给出的
 `confirmed_request_durations`，不会再收到档位确认。
 

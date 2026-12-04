@@ -2877,6 +2877,7 @@ export default {
   'import_confirm_action': 'Xác nhận nhập',
   // Skill display names (single source of truth: user-invocable SKILL.md
   // dưới agent/profile/.claude/skills/; tests/test_frontend_skill_i18n.py kiểm tra đồng bộ)
+  'skill_name_video_production': 'Sản xuất video',
   'skill_name_video_workflow': '视频创作工作流',
   'skill_name_generate_video': '生成视频',
   'skill_name_generate_assets': '生成图像素材',

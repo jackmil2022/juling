@@ -64,4 +64,4 @@ workflow 步骤状态（`plan.steps[].state`）、`task_state`（队列任务）
 付费产出的其它版本。Agent 不得自动删除、覆盖或重生任何已付费产物与历史版本——重做由用户明确决定。
 
 用户问「做完了没有」时，回答落在这四轴上，而不是压成一句「成功了」。计划整体的读法见
-[workflow-plan.md](../../video-workflow/references/workflow-plan.md)。
+[workflow-plan.md](../../video-production/references/workflow-plan.md)。

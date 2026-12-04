@@ -119,9 +119,9 @@ ID 参数时，前者传入，后者必须**省略该参数**，不得把 `[]` �
 | `repair_video_units` | `mcp__juling__get_episode_script` + `mcp__juling__patch_episode_script` 一次改完，再点名重做 |
 | `patch_episode_script` | 计划注入：`next_action.args` 已给 `base_revision` 与逐条 `problems`，一次批量改完 |
 | `confirm_request_duration` | 计划注入：见「整批准入判定」 |
-| `generate_videos` | 视频生成工具（见 `generate-video` skill） |
+| `generate_videos` | 按[视频生成正文的计划内执行规则](video-generation.md#在项目编排中生成)执行 |
 | `wait_for_task` | 计划注入：有活动任务，不入队新任务；等待并复查计划 |
-| `create_edit_timeline` | 本集视频已齐、还没有剪辑时间线：`mcp__juling__create_timeline`（`episode` 取 `next_action.args.episode_id`，`from: "script"`）按脚本机械新建一条，至少有一条剪辑时间线，「剪辑」一步即完成；之后按 `/video-workflow` 的剪辑分支剪辑 |
+| `create_edit_timeline` | 本集视频已齐、还没有剪辑时间线：`mcp__juling__create_timeline`（`episode` 取 `next_action.args.episode_id`，`from: "script"`）按脚本机械新建一条，至少有一条剪辑时间线，「剪辑」一步即完成；之后按[剪辑正文](timeline-editing.md)剪辑 |
 | `retry_project_migration` | 项目数据升级未完成：按明细修复后 `mcp__juling__retry_project_migration`（见「数据升级失败」） |
 | `none` | `blockers` 非空时展示并停止变更；`steps` 中 `edit` 为 `completed` 时工作流已走完；其余情况讲 `status.issues` 与 `status.content` |
 
@@ -156,7 +156,7 @@ ID 参数时，前者传入，后者必须**省略该参数**，不得把 `[]` �
 
 旁白配音不是视频生成的前置条件。`plan.status.artifacts.audio` 只在 TTS 配音项目里报告哪些旁白
 配音缺失或 stale；后期配音项目为 `not_applicable`。TTS 项目在首轮自动剪辑时按缺失补齐配音，
-项目选择 TTS 即已授权，无需另行确认；用户也可随时要求用 `/video-workflow` 的旁白配音分支生成。
+项目选择 TTS 即已授权，无需另行确认；用户也可随时要求按[旁白配音正文](narration-audio.md)生成。
 stale 配音仅在用户要求重合成时重新生成。
 
 ## 整批准入判定

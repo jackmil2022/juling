@@ -49,11 +49,22 @@ LOCK_TIMEOUT_SECONDS = 10
 _PROFILE_TREE_ROOT = ".claude"
 _PROFILE_TOP_FILE = "CLAUDE.md"
 _RETIRED_SKILL_INDEX = ".claude/skills/SKILL.md"
-_LEGACY_AGENT_PATHS = {f".claude/agents/{name}.md": path for name, path in SKILL_AGENT_PATHS.items()}
+_LEGACY_AGENT_PATHS = {
+    ".claude/skills/video-workflow/agents/review-footage.md": SKILL_AGENT_PATHS["review-footage"],
+    **{f".claude/agents/{name}.md": path for name, path in SKILL_AGENT_PATHS.items()},
+}
 _MOVED_REFERENCES = {
     ".claude/references/generation-modes.md": ".claude/skills/generate-script/references/generation-modes.md",
     ".claude/references/generation-results.md": ".claude/skills/generate-assets/references/generation-results.md",
-    ".claude/references/workflow-plan.md": ".claude/skills/video-workflow/references/workflow-plan.md",
+    **{
+        f".claude/skills/{skill}/references/{name}": f".claude/skills/video-production/references/{name}"
+        for skill, names in (
+            ("video-workflow", ("workflow.md", "workflow-plan.md", "narration-audio.md", "timeline-editing.md")),
+            ("generate-video", ("video-generation.md", "veo_prompts.md")),
+        )
+        for name in names
+    },
+    ".claude/references/workflow-plan.md": ".claude/skills/video-production/references/workflow-plan.md",
 }
 
 
@@ -811,13 +822,18 @@ def _prepare_moved_references(
     entries = manifest.entries
     old_files = moved.keys() & dest_files
     protected: set[str] = set()
+    handled_targets: set[str] = set()
     for old_rel, new_rel in moved.items():
-        if new_rel in dest_files or new_rel in entries:
+        if new_rel in dest_files or new_rel in entries or new_rel in handled_targets:
             continue
         entry = entries.get(old_rel)
-        if old_rel not in old_files:
-            if entry is not None:
-                entries[new_rel] = _tombstone_entry()
+        has_old_file = old_rel in old_files
+        if not has_old_file and entry is None:
+            continue
+        # 同一目标按旧路径从新到旧处理；更早的删除记录不能覆盖较新的基线。
+        handled_targets.add(new_rel)
+        if not has_old_file:
+            entries[new_rel] = _tombstone_entry()
             continue
         try:
             old_path = _ensure_dest_within(project_dir, old_rel)

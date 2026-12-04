@@ -19,7 +19,7 @@ SKILL_AGENT_PATHS = {
             "create-episode-script", "normalize-drama-script", "split-narration-segments", "split-reference-video-units",
         )),
         ("generate-assets", ("generate-assets", "review-images")),
-        ("video-workflow", ("review-footage",)),
+        ("video-production", ("review-footage",)),
     )
     for name in names
 }
