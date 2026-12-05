@@ -71,6 +71,7 @@ from lib.prompts.prompt_builders_ad import (
     build_ad_shot_prompt_authoring_prompt,
 )
 from lib.prompts.prompt_builders_reference import build_reference_video_prompt
+from lib.prompts.minimax import is_minimax_h3_video
 from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_builders_script import (
     build_drama_prompt,
@@ -1211,7 +1212,8 @@ class ScriptGenerator:
         if self.content_mode == "ad":
             return self._build_ad_reference_prompt_authoring_prompt(episode, targets, instructions).preview()
         facts = await self._fetch_video_request_facts()
-        return self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions).preview()
+        prompt = await asyncio.to_thread(self._build_reference_prompt_authoring_prompt, episode, targets, facts, instructions)
+        return prompt.preview()
 
     @property
     def _storyboard_bucket(self) -> VideoGenerationType:
@@ -1761,6 +1763,19 @@ class ScriptGenerator:
     def _build_reference_prompt_authoring_prompt(
         self, episode: int, targets: PromptAuthoringTargets, facts: PlanningVideoFacts, instructions: str | None
     ) -> SkillPrompt:
+        units = list(targets.entries)
+        h3_buckets = {
+            bucket for bucket, result in facts.by_bucket.items()
+            if isinstance(result, VideoRequestFacts) and (result.h3_director or is_minimax_h3_video(result.model_id))
+        }
+        h3_unit_modes: list[str | None] = []
+        if h3_buckets:
+            for item in self._hydrate_reference_units(units):
+                bucket = item.hydrated_generation_type
+                mode = None
+                if bucket in h3_buckets:
+                    mode = "Ref2VA" if bucket == "r2v" else "基础模式（以实际附件为准）"
+                h3_unit_modes.append(mode)
         return build_reference_video_prompt(
             project_overview=self.project_json.get("overview", {}),
             style=self.project_json.get("style", ""),
@@ -1768,12 +1783,13 @@ class ScriptGenerator:
             characters=self._project_bucket("characters"),
             scenes=self._project_bucket("scenes"),
             props=self._project_bucket("props"),
-            script_plan_units=list(targets.entries),
+            script_plan_units=units,
             max_refs=self._resolve_max_refs(facts),
             aspect_ratio=self._resolve_aspect_ratio(),
             episode=episode,
             target_language=self.project_json.get("source_language") or "中文",
             instructions=instructions,
+            h3_unit_modes=tuple(h3_unit_modes),
         )
 
     @staticmethod
@@ -1823,9 +1839,10 @@ class ScriptGenerator:
             )
         max_refs = self._resolve_max_refs(facts)
         logger.info("正在为第 %d 集编写提示词（video_units，%d/%d 个单元）...", episode, len(units), len(targets.items))
+        prompt = await asyncio.to_thread(self._build_reference_prompt_authoring_prompt, episode, targets, facts, instructions)
         result = await self._generate_text(
             TextGenerationRequest.from_skill(
-                self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions),
+                prompt,
                 response_schema=ReferencePromptAuthoringFlatScript,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )

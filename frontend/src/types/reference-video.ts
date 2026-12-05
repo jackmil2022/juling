@@ -202,7 +202,7 @@ export interface ReferenceBatchGenerateRequest {
  */
 /** `index` 是 1-based 的 utterance 序号，按正文出现顺序编号。 */
 export type ScriptPreviewUtterance =
-  | { index: number; kind: "dialogue"; speaker: string; text: string }
+  | { index: number; kind: "dialogue" | "inner_monologue"; speaker: string; text: string }
   | { index: number; kind: "voiceover"; speaker: null; text: string };
 
 export interface ScriptPreviewWarning {

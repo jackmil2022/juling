@@ -1232,6 +1232,8 @@ export default {
   'reference_editor_view_script': 'Сценарий',
   'reference_editor_view_parse': 'Предпросмотр разбора',
   'script_highlight_voiceover': 'Закадровый текст',
+  'script_highlight_inner_monologue': '{{speaker}} · Внутренний монолог',
+  'script_preview_inner_monologue_count': 'Внутренний монолог: {{count}} реплик',
   'script_preview_hint': 'Так система читает ваш сценарий',
   'script_preview_failed': 'Не удалось загрузить предпросмотр разбора: {{error}}',
   'script_preview_loading': 'Разбор сценария',

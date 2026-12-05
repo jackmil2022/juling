@@ -82,6 +82,7 @@ export interface SpeechMark {
   text: string;
   raw: string;
   derivative: string;
+  innerMonologue: boolean;
 }
 
 /**
@@ -145,8 +146,13 @@ export function splitSpeechLine(line: string): SpeechPart[] {
 
     let head = open;
     while (head > cursor && INLINE_SPACE_RE.test(line[head - 1])) head -= 1;
+    const innerMonologue = head > cursor && line[head - 1] === "~";
+    if (innerMonologue) {
+      head -= 1;
+      while (head > cursor && INLINE_SPACE_RE.test(line[head - 1])) head -= 1;
+    }
     let separatorColon = false;
-    if (head > cursor && SPEAKER_SEPARATORS.includes(line[head - 1])) {
+    if (!innerMonologue && head > cursor && SPEAKER_SEPARATORS.includes(line[head - 1])) {
       head -= 1;
       separatorColon = true;
       while (head > cursor && INLINE_SPACE_RE.test(line[head - 1])) head -= 1;
@@ -164,8 +170,8 @@ export function splitSpeechLine(line: string): SpeechPart[] {
       }
       start = mention.start;
     } else if (
-      head > cursor &&
-      (line[head - 1] === "]" || (separatorColon && SPEAKER_SEPARATORS.includes(line[head - 1])))
+      innerMonologue || (head > cursor &&
+      (line[head - 1] === "]" || (separatorColon && SPEAKER_SEPARATORS.includes(line[head - 1]))))
     ) {
       // 写坏的说话人位（`@[]{…}`、`@[张三]：：{…}`）：不静默降级成画外音。
       scan = close + 1;
@@ -173,7 +179,7 @@ export function splitSpeechLine(line: string): SpeechPart[] {
     }
 
     if (start > cursor) parts.push(line.slice(cursor, start));
-    parts.push({ speaker, text: inner, raw: line.slice(start, close + 1), derivative });
+    parts.push({ speaker, text: inner, raw: line.slice(start, close + 1), derivative, innerMonologue });
     cursor = close + 1;
     scan = cursor;
   }

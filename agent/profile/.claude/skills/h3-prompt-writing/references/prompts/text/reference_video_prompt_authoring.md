@@ -24,6 +24,7 @@ slots:
   units_content: 已确认视频单元的渲染文本（由代码投影：序号 + 时长 + 正文）
   episode: 当前集号
   max_refs: 单个视频单元的参考图上限；不限时传 null
+  has_h3_units: 是否有由 MiniMax H3 驱动的单元
   instructions: 附加指令正文；缺值传 null
 protected: false
 ---
@@ -38,7 +39,7 @@ protected: false
 # 保结构要求（违反即整份产出被拒）
 
 - `units` 数组与 script_plan_units **等长、同序**：不合并、不拆分、不增删 unit。
-- 每个 unit 的**台词与画外音逐字保留**：不改词、不增删、不重排、不换说话人。
+- 每个 unit 的**对白、角色心声与旁白逐字保留**：不改词、不增删、不重排、不换说话人和发声类型。心声保留 `@[角色]~{心声}`，同步描写闭口表演；旁白不绑定任何画面人物的口型。
   台词配不上你想要的画面时，请按台词写画面——**不要**改台词。
 - 正文里新出现的 `@[名称]` 必须是候选表中的登记名（script_plan 没引用过的资产也可以引用，但必须已登记）。
 {% if max_refs %}
@@ -87,6 +88,16 @@ protected: false
   不因为上一个 unit 已经引用过同一场景就省略；script_plan 未引用场景而候选表里有匹配该地点的场景时，补上引用。
 
 {{ partial("shared/timeline_video_prompt_writing_guide") }}
+{% if has_h3_units %}
+
+## MiniMax H3 单元
+
+标题标记为 H3 的单元按 H3 `base.txt` / `ref.txt` 编写。本节的语言要求优先：保留上面的时间段和项目发声记号，画面、镜头、声音描述改用英文，资产登记名、画面内可见文字和花括号内发声原文保留原样。每段写清入镜构图、主体位置与可见变化、镜头运动、切点和同步音效。用 `Shot:`、`Transition:`、`Visuals:`、`Sound:`，对白、心声、旁白分别用 `Dialogue:`、`Inner monologue:`、`Voiceover:` 放在对应时段。描述心声时明确角色嘴唇闭合。保留已有的独立参考视频声明，并用声明里的单元 ID 在相应时段写明要参考的动作、构图或衔接状态。素材槽位、`<d>` 和说话者编号由系统按实际请求渲染。
+
+在最后一个时间段后追加 `overall_soundscape:`，简述全段环境底噪和物理声；再追加 `non_diegetic_music:`，按项目要求描述场外配乐，未安排配乐填 `N/A`。发声原文只出现于相应时段。运行时会按实际附件生成全参考六段式或基础三段式。
+
+同一镜头的动作或发声变化需要另起时间段时，用 `Transition: Same shot` 开头并说明如何延续。只有实际切镜时才写切换方式。
+{% endif %}
 
 `title` 给本集拟一个简短标题。请按 script_plan_units 顺序逐 unit 产出。
 {% if instructions %}

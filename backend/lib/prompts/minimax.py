@@ -7,6 +7,7 @@ from lib.prompts.prompt_templates.builtin import builtin_templates
 _VIDEO_REFERENCE_LINE = re.compile(r"(?im)^[ \t]*(?:参考视频|reference videos?)[ \t]*[:：][ \t]*([^\n]*)$")
 _UNIT_ID = re.compile(r"E[1-9]\d*U[1-9]\d*", re.I)
 _H3_SLOT = re.compile(r"<(?P<tag>Picture|Video|Audio)\s+(?P<tag_no>[1-9]\d*)>|(?P<ref>参考)?@?(?P<kind>图片|图|视频|音频)\s*(?P<no>[1-9]\d*)", re.I)
+_H3_SLOT_OR_DIALOGUE = re.compile(r"(?P<dialogue><d>[^\n]*?</d>)|" + _H3_SLOT.pattern, re.I)
 _H3_KIND = {"图片": "image", "图": "image", "视频": "video", "音频": "audio",
             "picture": "image", "video": "video", "audio": "audio"}
 _H3_SLOT_NAMES = {"image": ("图", "Picture"), "video": ("视频", "Video"), "audio": ("音频", "Audio")}
@@ -64,6 +65,8 @@ def format_h3_reference_slots(
     limits = {"image": images, "video": videos, "audio": audios}
 
     def render(match: re.Match[str]) -> str:
+        if match["dialogue"] is not None:
+            return match[0]
         kind = _H3_KIND[(match["tag"] or match["kind"]).casefold()]
         index = int(match["tag_no"] or match["no"])
         if director and index > limits[kind]:
@@ -71,7 +74,8 @@ def format_h3_reference_slots(
         prefix = "" if director else (match["ref"] or "")
         return prefix + h3_reference_slot(kind, index, director=director)
 
-    return _H3_SLOT.sub(render, text)
+    # Fixed dialogue is opaque to the slot formatter.
+    return _H3_SLOT_OR_DIALOGUE.sub(render, text)
 
 
 def h3_continuity_instruction(slot: str, *, previous: bool, pika: bool) -> str:
@@ -84,6 +88,8 @@ def h3_boundary_instruction(slot: str, *, first: bool) -> str:
 
 def minimax_media_prompt(text: str, model: str, *, video: bool) -> str:
     if not is_minimax_media_model(model):
+        return text
+    if video and is_minimax_h3_video(model) and text.startswith(("subject_definitions:\n", "integrated_multimodal_description:\n")):
         return text
     negatives: list[str] = []
 

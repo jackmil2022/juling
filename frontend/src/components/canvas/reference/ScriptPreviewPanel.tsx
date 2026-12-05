@@ -87,6 +87,7 @@ export function ScriptPreviewPanel({ projectName, episode, text, lookup }: Scrip
   const counts = useMemo(
     () => ({
       dialogue: utterances.filter((u) => u.kind === "dialogue").length,
+      innerMonologue: utterances.filter((u) => u.kind === "inner_monologue").length,
       voiceover: utterances.filter((u) => u.kind === "voiceover").length,
     }),
     [utterances],
@@ -152,12 +153,13 @@ export function ScriptPreviewPanel({ projectName, episode, text, lookup }: Scrip
       >
         <dt className="text-muted-foreground">{t("script_preview_utterances")}</dt>
         <dd className="text-subtle-foreground">
-          {counts.dialogue + counts.voiceover > 0
+          {utterances.length > 0
             ? t("script_preview_utterances_value", {
                 dialogue: counts.dialogue,
                 voiceover: counts.voiceover,
               })
             : <span className="text-muted-foreground">{t("script_preview_none")}</span>}
+          {counts.innerMonologue > 0 && ` · ${t("script_preview_inner_monologue_count", { count: counts.innerMonologue })}`}
         </dd>
       </dl>
 
@@ -178,7 +180,9 @@ export function ScriptPreviewPanel({ projectName, episode, text, lookup }: Scrip
                   translate="no"
                   className={`shrink-0 rounded-sm px-1 ${palette.textClass} ${palette.bgClass}`}
                 >
-                  {u.kind === "dialogue" ? u.speaker : t("script_highlight_voiceover")}
+                  {u.kind === "inner_monologue"
+                    ? t("script_highlight_inner_monologue", { speaker: u.speaker })
+                    : u.speaker ?? t("script_highlight_voiceover")}
                 </span>
                 <span className="min-w-0 flex-1 break-words text-subtle-foreground">{u.text}</span>
               </li>

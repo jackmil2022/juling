@@ -40,7 +40,7 @@ export type { MentionLookup } from "@/utils/reference-mentions";
 export type Token =
   | { kind: "text"; text: string }
   | { kind: "mention"; text: string; name: string; assetKind: MentionKind }
-  | { kind: "speech"; text: string; speaker: string; speakerKind: MentionKind };
+  | { kind: "speech"; text: string; speaker: string; speakerKind: MentionKind; innerMonologue: boolean };
 
 export function tokenizePrompt(text: string, lookup: MentionLookup): Token[] {
   if (text.length === 0) return [];
@@ -75,6 +75,7 @@ function pushLineTokens(out: Token[], text: string, lookup: MentionLookup): void
       text: part.raw,
       speaker: part.speaker,
       speakerKind: speakerKindOf(part.speaker, lookup),
+      innerMonologue: part.innerMonologue,
     });
   }
 }
@@ -134,7 +135,7 @@ export function useUnitPromptHighlight(text: string, lookup: MentionLookup): Tok
  * (`backend/lib/script/reference_video/draft_validation.py`, `text.splitlines()` 坐标系).
  */
 export type ScriptLine =
-  | { kind: "dialogue"; sourceLine: number; speaker: string; speakerKind: MentionKind; text: string }
+  | { kind: "dialogue"; sourceLine: number; speaker: string; speakerKind: MentionKind; text: string; innerMonologue: boolean }
   | { kind: "voiceover"; sourceLine: number; text: string }
   | { kind: "text"; sourceLine: number; tokens: Token[] };
 
@@ -156,6 +157,7 @@ export function toScriptLines(text: string, lookup: MentionLookup): ScriptLine[]
           sourceLine,
           speaker: only.speaker,
           speakerKind: speakerKindOf(only.speaker, lookup),
+          innerMonologue: only.innerMonologue,
           text: only.text,
         });
       } else {

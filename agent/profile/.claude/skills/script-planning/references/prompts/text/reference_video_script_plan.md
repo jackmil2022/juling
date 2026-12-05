@@ -14,6 +14,7 @@ applies_to:
 output_schema: lib.script.script_models:ReferenceScriptPlanFlatDraft
 slots:
   source_kind: 源文类型；只有剧情演绎会取 screenplay
+  is_narration: 是否为旁白解说项目
   target_language: 输出语言
   project_overview: 项目概述，键齐全的对象 {synopsis, genre, theme, world_setting}；缺值传 null
   assets: 已登记资产，对象 {characters, scenes, props}，每项是 [{name, aliases, appearance}] 列表（尖括号已中和；衍生写作「本体/衍生」）
@@ -41,7 +42,7 @@ protected: false
 # 角色与任务
 
 {{ variant("text/reference_video_script_plan/task", source_kind) }}
-每个 video_unit 对应**一次视频生成调用**，正文是一段连续的画面描述，一次生成完整覆盖它。
+每个 video_unit 对应**一次视频生成调用**。先安排整集的叙事节拍，再把每段连续动作分配给合适的单元。
 本阶段定的是**结构与内容契约**：unit 边界、时长（时长即计费单位）、台词落位、核心资产指认——用户会逐 unit 审阅确认这份契约。
 视觉编排（景别 / 构图 / 运镜扩写）由后续 prompt_authoring 以你的拆分为基底生成，本阶段不写。
 
@@ -81,7 +82,7 @@ protected: false
 {% endif %}
 # 拆分规则
 
-当前正在生成第 {{ episode }} 集。请覆盖全部源文情节，按叙事顺序逐 unit 产出。
+当前正在生成第 {{ episode }} 集。先定位开场抓点、人物当下的目标、阻碍、情绪变化和本集收尾（有原文或大纲依据才留钩子）。按叙事顺序逐 unit 产出，保留关键事件、因果和信息揭示顺序。不要按原文句数拆分视频。
 
 - **unit 边界**：{{ variant("text/reference_video_script_plan/unit_rule", source_kind) }}
 - **source_text**：该 unit 所依据的源文片段，**逐字复制**（可截断首尾，但中间不得删字、改写、翻译或概括）。
@@ -96,7 +97,7 @@ protected: false
      取**不低于**这个秒数的档位。这是单向下界——台词永不压进念不完的短档；无台词的 unit 没有此下界。
      台词量超过最长档（{{ max_duration }} 秒）时把该 unit 拆开，不要把台词硬塞进一个 unit。
   3. 默认偏好：{% if default_duration %}unit 默认取 {{ default_duration }} 秒{% if duration_tiers and duration_tiers.default_with_references_only %}（该默认值只落在带 `@` 引用的 unit 的档位内，另一种状态的 unit 按上面的硬约束取值）{% endif %}{% if duration_tiers and duration_tiers.default_without_references_only %}（该默认值只落在不带 `@` 引用的 unit 的档位内，另一种状态的 unit 按上面的硬约束取值）{% endif %}，叙事需要更长时可取更长档（偏好可被内容需要覆盖，硬约束不可）{% else %}按叙事需要从档位中取值，不强制默认值{% endif %}。
-  4. 打包效率：在 1-3 之内组织正文内容，{% if episode_target_duration %}按本集目标时长打包——{{ partial("shared/episode_target_duration_rule") }}；单个 unit 在目标之内可长可短，不必贴近单次上限 {{ max_duration }} 秒，也{% else %}使 unit 时长贴近 {{ max_duration }} 秒；{% endif %}不要默认选最短 / 保守值。
+  4. 节奏：在 1-3 之内给铺垫、转折和反应留出各自需要的时间。按连续动作组织单元，减少碎切；在关键动作或情绪变化处切分，避免凑满单次上限。{% if episode_target_duration %}统筹全集时长：{{ partial("shared/episode_target_duration_rule") }}{% endif %}
 {% if max_reference_images %}
 - **references 上限**：一个 unit 的**画面描述里** `@` 引用的资产名（去重后）不超过 {{ max_reference_images }} 个（台词记号 `@[角色]{台词}` 的说话人不计入——它不生成参考图）；超出时把次要角色融入背景描述（不用 `@` 引用），不要压缩主体资产。
 {% endif %}
@@ -118,6 +119,9 @@ protected: false
 
 - 画面描述聚焦当下瞬间的**可见动作**：谁做了什么、物件互动、环境动态；动词描述物理可观察动作
   （伸手 / 转身 / 推门 / 投向），避免「陷入 / 回忆 / 意识到 / 决定」等内心动词。
+- 将原文的抽象情绪转成前后有变化的动作、表情或停顿。用可表演的细节强化关键转折，不添加新情节、动机、设定或结局。相邻单元衔接人物位置、物件状态和未完成的动作。
+- 原文锚用于追溯。正文只保留需要听见的发声，避免把已有画面逐句复述。{% if is_narration %}本项目为旁白解说，保留承载故事信息和解说节奏的口播。{% else %}本项目为剧情演绎，优先用画面表现源文中的叙述。{% endif %}
+- 同一单元可安排角色对白与角色心声，按顺序发声并留足时间。叙述旁白必须放在独立单元，不能和角色对白或心声混用。按动作或视线切点衔接这些单元。
 - 资产名逐字取自下列候选；候选里没有的写原文称呼，并列进 `new_assets`（见下文），台词记号的说话人同样如此：
   - character: {{ partial("shared/asset_name_candidates", names=character_names) }}
   - scene: {{ partial("shared/asset_name_candidates", names=scene_names) }}

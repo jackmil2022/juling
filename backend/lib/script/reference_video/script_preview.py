@@ -5,6 +5,7 @@
 台词语法（与 :mod:`lib.script.reference_video.text_parser` 的行内切分原语同源）：
 
 - ``@[角色]{台词}``（mention 与花括号之间允许空白或中英冒号）→ ``dialogue`` utterance
+- ``@[角色]~{心声}`` → ``inner_monologue`` utterance
 - 裸 ``{台词}`` → ``voiceover`` utterance
 - 两者都可出现在行内任意位置，一行可有多条；花括号没被识别成发声记号时不派生、原样保留，
   只出 warning——不做「行内最近 mention 猜 speaker」启发式，推断错误会把台词静默绑到
@@ -24,13 +25,13 @@ from lib.backends.input_limits import InputLimit
 from lib.project.asset_types import BUCKET_KEY, NARRATOR_CHARACTER, asset_name_comparison_key, is_audio_only_character, normalize_asset_bucket
 from lib.references.reference_catalog import build_reference_catalog, split_derivative_reference
 from lib.script.reference_video.text_parser import (
+    ReferenceSpeechKind,
     derive_references_from_text,
     speech_line_description,
     speech_speaker_references,
     split_speech_line,
 )
 from lib.script.reference_video.voice_settings import VoiceRenderSettings
-from lib.script.script_models import Utterance
 
 #: 未闭合花括号 warning 里回显的原行片段长度上限。
 _EXCERPT_LEN = 30
@@ -49,10 +50,17 @@ WARN_UNIT_WITHOUT_SCENE = "ref_warn_unit_without_scene"
 
 
 @dataclass(frozen=True)
+class ReferenceUtterance:
+    kind: ReferenceSpeechKind
+    speaker: str | None
+    text: str
+
+
+@dataclass(frozen=True)
 class ScriptPreview:
     """一份视频单元正文的读时派生结果，即编辑器「解析预览面板」的内容源。"""
 
-    utterances: list[Utterance]
+    utterances: list[ReferenceUtterance]
     warnings: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -60,7 +68,7 @@ def _warning(key: str, **params: Any) -> dict[str, Any]:
     return {"key": key, "params": params}
 
 
-def narrator_utterance(utterance: Utterance) -> bool:
+def narrator_utterance(utterance: ReferenceUtterance) -> bool:
     return utterance.kind == "voiceover" or is_audio_only_character(utterance.speaker or "")
 
 
@@ -68,7 +76,7 @@ def has_narrator_utterance(text: str) -> bool:
     return any(narrator_utterance(utterance) for utterance in derive_utterances(text)[0])
 
 
-def derive_utterances(text: str) -> tuple[list[Utterance], list[dict[str, Any]]]:
+def derive_utterances(text: str) -> tuple[list[ReferenceUtterance], list[dict[str, Any]]]:
     """逐行派生 utterances，并收集语法层 warning（未闭合花括号 / 未识别的花括号）。
 
     发声记号可出现在行内任意位置，一行可派生多条 utterance，顺序即正文出现顺序。warning
@@ -77,17 +85,14 @@ def derive_utterances(text: str) -> tuple[list[Utterance], list[dict[str, Any]]]
 
     纯语法层：不认识项目资产表，speaker 是否登记由 :func:`build_script_preview` 另行判定。
     """
-    utterances: list[Utterance] = []
+    utterances: list[ReferenceUtterance] = []
     warnings: list[dict[str, Any]] = []
     for index, line in enumerate(text.splitlines(), start=1):
         parts = split_speech_line(line)
         for part in parts:
             if isinstance(part, str):
                 continue
-            if part.speaker:
-                utterances.append(Utterance(kind="dialogue", speaker=part.speaker, text=part.text))
-            else:
-                utterances.append(Utterance(kind="voiceover", text=part.text))
+            utterances.append(ReferenceUtterance(kind=part.kind, speaker=part.speaker or None, text=part.text))
         rest = speech_line_description(parts)
         if rest.count("{") != rest.count("}"):
             warnings.append(_warning(WARN_UNCLOSED_BRACE, line=index, excerpt=line.strip()[:_EXCERPT_LEN]))
@@ -111,7 +116,7 @@ class VoiceBindings:
 
 
 def derive_voice_bindings(
-    utterances: list[Utterance],
+    utterances: list[ReferenceUtterance],
     characters: dict,
     settings: VoiceRenderSettings,
     *,

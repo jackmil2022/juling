@@ -1196,6 +1196,8 @@ export default {
   'reference_editor_view_script': 'Kịch bản',
   'reference_editor_view_parse': 'Xem trước phân tích',
   'script_highlight_voiceover': 'Lời dẫn',
+  'script_highlight_inner_monologue': '{{speaker}} · Độc thoại nội tâm',
+  'script_preview_inner_monologue_count': '{{count}} câu độc thoại nội tâm',
   'script_preview_hint': 'Đây là cấu trúc hệ thống đọc được từ kịch bản của bạn',
   'script_preview_failed': 'Không tải được bản xem trước phân tích: {{error}}',
   'script_preview_loading': 'Đang phân tích kịch bản',

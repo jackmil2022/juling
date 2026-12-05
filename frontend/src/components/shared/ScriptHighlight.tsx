@@ -42,7 +42,9 @@ function SpeechToken({ token }: { token: Extract<Token, { kind: "speech" }> }) {
   return (
     <span
       className={`rounded-sm bg-foreground/5 ${token.speaker ? palette.textClass : "text-foreground"}`}
-      title={token.speaker || t("script_highlight_voiceover")}
+      title={token.innerMonologue
+        ? t("script_highlight_inner_monologue", { speaker: token.speaker })
+        : token.speaker || t("script_highlight_voiceover")}
     >
       {token.text}
     </span>
@@ -80,7 +82,7 @@ function LineRow({ line, index }: { line: ScriptLine; index: number }) {
           translate="no"
           className={`shrink-0 rounded-sm px-1 ${palette.textClass} ${palette.bgClass}`}
         >
-          {line.speaker}
+          {line.innerMonologue ? t("script_highlight_inner_monologue", { speaker: line.speaker }) : line.speaker}
         </span>
         <span className="min-w-0 flex-1 break-words text-foreground">{line.text}</span>
       </div>

@@ -124,6 +124,7 @@ def reference_prompt_preview_facts(
         request_references=[asset.reference for asset in projection.request_assets],
         model=request_facts.model_id,
         h3_director=request_facts.h3_director,
+        has_continuity=request_facts.h3_pika and bool(neighbors),
     )
     result["references"] = [
         {

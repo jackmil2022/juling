@@ -116,6 +116,7 @@ def _render_unit_prompt(
     request_references: list[ReferenceResource] | None = None,
     model: str = "",
     h3_director: bool = False,
+    has_continuity: bool = False,
 ) -> RenderedUnitPrompt:
     """把 unit 的书写文稿渲染成三段论 backend prompt（见 ``lib.script.reference_video.prompt_render``）。
 
@@ -137,6 +138,7 @@ def _render_unit_prompt(
         request_references=request_references,
         model=model,
         h3_director=h3_director,
+        has_continuity=has_continuity,
     )
 
 
@@ -219,6 +221,7 @@ def reference_video_visual_basis_digest(
     unit: dict[str, Any],
     request_assets: Sequence[ResolvedReferenceAsset],
     request_facts: VideoRequestFacts,
+    has_continuity: bool = False,
 ) -> str:
     """Hash the exact projected reference request and every prompt-affecting input."""
 
@@ -229,6 +232,8 @@ def reference_video_visual_basis_digest(
         VoiceRenderSettings.from_request_facts(request_facts, audio_ready=audio_paths),
         request_references=[asset.reference for asset in request_assets],
         model=request_facts.model_id,
+        h3_director=request_facts.h3_director,
+        has_continuity=has_continuity,
     )
     if request_facts.reference_audio_per_image:
         audio_wiring = [
@@ -473,6 +478,7 @@ async def execute_reference_video_task(
             unit=unit,
             request_assets=constrained_entries,
             request_facts=request_facts,
+            has_continuity=request_facts.h3_pika and bool(continuity),
         )
 
     visual_basis_digest = await asyncio.to_thread(_current_visual_basis_digest)
@@ -516,6 +522,7 @@ async def execute_reference_video_task(
         request_references=[entry.reference for entry in constrained_entries],
         model=model_name,
         h3_director=request_facts.h3_director,
+        has_continuity=request_facts.h3_pika and bool(continuity),
     )
     if (request_facts.requested_generate_audio and NARRATOR_CHARACTER not in rendered.audio_speakers
             and has_narrator_utterance(str(unit.get("text") or ""))):

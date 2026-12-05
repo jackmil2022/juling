@@ -49,6 +49,7 @@ def build_reference_units_split_prompt(
     default_duration: int | None,
     episode: int,
     source_kind: str = "novel",
+    content_mode: str = "drama",
     target_language: str = "中文",
     source_language: str | None = None,
     speech_rate_override: float | None = None,
@@ -132,6 +133,7 @@ def build_reference_units_split_prompt(
     return builtin_templates.render_task(
         "text/reference_video_script_plan",
         source_kind="screenplay" if source_kind == "screenplay" else "novel",
+        is_narration=content_mode == "narration",
         target_language=target_language,
         project_overview=overview_slot(project_overview),
         assets=project_asset_appearances(characters, scenes, props),
@@ -155,7 +157,9 @@ def build_reference_units_split_prompt(
     )
 
 
-def render_reference_units_for_prompt_authoring(units: list[dict]) -> str:
+def render_reference_units_for_prompt_authoring(
+    units: list[dict], h3_unit_modes: tuple[str | None, ...] = (),
+) -> str:
     """把 script_plan units 渲染为 prompt_authoring prompt 的输入文本。
 
     机械渲染、无 LLM 参与：按 script_plan 的落盘顺序逐 unit 输出序号 + 时长 + 正文。
@@ -166,7 +170,9 @@ def render_reference_units_for_prompt_authoring(units: list[dict]) -> str:
     for index, unit in enumerate(units, start=1):
         duration = int(unit.get("duration_seconds") or 0)
         body = str(unit.get("text") or "")
-        blocks.append(f"#### unit {index}（时长 {duration}s）\n{body}")
+        mode = h3_unit_modes[index - 1] if h3_unit_modes else None
+        mode_note = f" · H3 {mode}" if mode else ""
+        blocks.append(f"#### unit {index}（时长 {duration}s{mode_note}）\n{body}")
     return "\n\n".join(blocks)
 
 
@@ -184,6 +190,7 @@ def build_reference_video_prompt(
     aspect_ratio: str = "9:16",
     target_language: str = "中文",
     instructions: str | None = None,
+    h3_unit_modes: tuple[str | None, ...] = (),
 ) -> SkillPrompt:
     """构建参考生视频 prompt_authoring（提示词编写）的 LLM Prompt。
 
@@ -208,7 +215,8 @@ def build_reference_video_prompt(
         aspect_ratio=aspect_ratio,
         assets=project_asset_appearances(characters, scenes, props),
         **_candidate_names(characters, scenes, props),
-        units_content=render_reference_units_for_prompt_authoring(script_plan_units),
+        units_content=render_reference_units_for_prompt_authoring(script_plan_units, h3_unit_modes),
+        has_h3_units=any(h3_unit_modes),
         episode=episode,
         max_refs=max_refs,
         instructions=instructions,

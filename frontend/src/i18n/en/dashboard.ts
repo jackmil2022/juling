@@ -1207,6 +1207,8 @@ export default {
   'reference_editor_view_script': 'Script',
   'reference_editor_view_parse': 'Parse preview',
   'script_highlight_voiceover': 'Voiceover',
+  'script_highlight_inner_monologue': '{{speaker}} · Inner monologue',
+  'script_preview_inner_monologue_count': '{{count}} inner-monologue lines',
   'script_preview_hint': 'This is the structure the system reads from your script',
   'script_preview_failed': 'Could not load the parse preview: {{error}}',
   'script_preview_loading': 'Parsing the script',

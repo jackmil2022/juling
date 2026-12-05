@@ -21,12 +21,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass, replace, field
 from pathlib import Path
 from typing import Any
 
-from lib.prompts.minimax import is_minimax_h3_video, minimax_media_prompt, split_h3_video_references
+from lib.prompts.minimax import h3_reference_slot, is_minimax_h3_video, minimax_media_prompt, split_h3_video_references
 from lib.infra.schema_guards import is_int
 from lib.project.asset_types import BUCKET_KEY, NARRATOR_CHARACTER, asset_name_comparison_key, is_audio_only_character, normalize_asset_bucket, resolve_asset_key
 from lib.prompts.prompt_style import normalize_style_value
@@ -38,11 +39,13 @@ from lib.script.reference_video.script_preview import (
     derive_voice_bindings,
 )
 from lib.script.reference_video.text_parser import (
+    H3_AUDIO_SECTION,
     UNIT_TIME_RANGE,
     SpeechMark,
     derive_references_from_text,
     extract_mentions,
     format_prompt_timeline,
+    render_matched_mentions,
     render_mentions_as_subjects,
     resolve_references,
     split_speech_line,
@@ -98,6 +101,10 @@ def render_unit_prompt(
     *,
     duration_seconds: int | None = None,
     preserve_mentions: bool = False,
+    h3: bool = False,
+    h3_director: bool = False,
+    video_ids: tuple[str, ...] = (),
+    has_continuity: bool = False,
 ) -> RenderedUnitPrompt:
     """把一个 unit 的书写文稿渲染成三段论 backend prompt。
 
@@ -160,6 +167,12 @@ def render_unit_prompt(
     if not UNIT_TIME_RANGE.search(body_text) and is_int(duration_seconds, minimum=1):
         # 无时间轴的旧正文只标出单元范围，避免凭空分配动作或台词时间。
         body_text = format_prompt_timeline(f"[0s-{duration_seconds}s]\n{text}")
+    if h3 and not preserve_mentions:
+        prompt = _render_h3_prompt(
+            body_text, project, references, audio_no, video_ids, subjects, characters, catalog,
+            director=h3_director, has_continuity=has_continuity, include_voice_style=not settings.is_silent,
+        )
+        return RenderedUnitPrompt(prompt, list(bindings.audio_speakers), audio_speaker_reference_index, warnings)
     prompt = builtin_templates.render(
         "reference_video/unit",
         declarations=_render_segment_one(
@@ -193,6 +206,7 @@ def render_video_unit_prompt(
     model: str = "",
     h3_director: bool = False,
     preserve_mentions: bool = False,
+    has_continuity: bool = False,
 ) -> RenderedUnitPrompt:
     """Render the exact reference-video prompt from one current projected unit."""
 
@@ -204,7 +218,8 @@ def render_video_unit_prompt(
     if references is None:
         references, _missing = derive_references_from_text(text, project)
     video_ids: tuple[str, ...] = ()
-    if h3_director or is_minimax_h3_video(model):
+    h3 = h3_director or is_minimax_h3_video(model)
+    if h3:
         text, video_ids = split_h3_video_references(text)
     rendered = render_unit_prompt(
         text,
@@ -213,12 +228,171 @@ def render_video_unit_prompt(
         settings,
         duration_seconds=unit.get("duration_seconds"),
         preserve_mentions=preserve_mentions,
+        h3=h3,
+        h3_director=h3_director,
+        video_ids=video_ids,
+        has_continuity=has_continuity,
     )
+    if h3 and not preserve_mentions:
+        return rendered
     prompt = rendered.prompt
     if video_ids:
         declaration = "、".join(f"视频{index}对应视频单元 {unit_id}" for index, unit_id in enumerate(video_ids, start=1))
         prompt = f"参考视频：{declaration}。\n\n{prompt}"
     return replace(rendered, prompt=minimax_media_prompt(prompt, "MiniMax-H3" if h3_director else model, video=True))
+
+
+_H3_SHOT_FIELD = re.compile(
+    r"^(Shot|Transition|Visuals?|Sound|Effects?|Dialogue|Voiceover|Inner monologue|"
+    r"镜头|转场|画面(?:[ \t]*/[ \t]*动作)?|声音|特效|台词|旁白|心声)[ \t]*[:：][ \t]*", re.I,
+)
+_H3_CONTINUOUS_TRANSITION = re.compile(r"(?mi)^\s*(?:Transition|转场)\s*[:：]\s*(?:same shot\b|continuous shot\b|同镜延续)")
+_H3_LANGUAGES = {"zh": "Chinese", "中文": "Chinese", "en": "English", "ru": "Russian", "vi": "Vietnamese"}
+_H3_IMAGE_USES = {
+    "character": "character identity and appearance", "scene": "environment and layout",
+    "prop": "prop appearance and proportions", "product": "product design, packaging and markings",
+}
+
+
+def _render_h3_prompt(
+    body: str,
+    project: dict,
+    references: list[ReferenceResource],
+    audio_no: dict[str, int],
+    video_ids: tuple[str, ...],
+    subjects: Collection[str],
+    characters: dict,
+    catalog: ReferenceCatalog,
+    *,
+    director: bool,
+    has_continuity: bool,
+    include_voice_style: bool,
+) -> str:
+    """Convert the editable timeline into the provider's H3 rewrite format."""
+    visual_body, *audio_parts = H3_AUDIO_SECTION.split(body)
+    # Older or manually edited text can bypass authoring validation. Keep its
+    # shots and utterances in the timeline if the appendix cannot be separated.
+    if audio_parts and (
+        audio_parts[::2] != ["overall_soundscape", "non_diegetic_music"]
+        or any(UNIT_TIME_RANGE.search(part) or derive_utterances(part)[0] or extract_mentions(part) for part in audio_parts[1::2])
+    ):
+        visual_body, audio_parts = body, []
+    audio_sections = dict(zip(audio_parts[::2], audio_parts[1::2], strict=True))
+    speaker_numbers: dict[str, int] = {}
+    speaker_labels: dict[str, str] = {}
+    language = _H3_LANGUAGES.get(str(project.get("source_language") or "zh").casefold())
+
+    def render_speech(mark: SpeechMark) -> str:
+        narrator = not mark.speaker or is_audio_only_character(mark.speaker)
+        speaker = NARRATOR_CHARACTER if narrator else mark.speaker
+        number = speaker_numbers.setdefault(speaker, len(speaker_numbers) + 1)
+        if narrator:
+            name = "the off-screen narrator"
+        else:
+            name = _speaker_subject(mark, catalog) if mark.speaker in characters else mark.speaker
+            name = subject_names.get(name, name)
+        speaker_labels.setdefault(speaker, name)
+        spoken = f"<d>{f'[{language}] ' if language else ''}{mark.text}</d>"
+        record = characters.get(speaker)
+        voice_style = str(record.get("voice_style") or "").strip() if include_voice_style and isinstance(record, dict) else ""
+        delivery = f" Use this vocal delivery: {voice_style}." if voice_style else ""
+        if narrator:
+            return f"The off-screen narrator (S{number}) narrates: {spoken}{delivery}"
+        if mark.inner_monologue:
+            return (
+                f"{name} (S{number})'s private inner monologue is heard as an off-screen voiceover: {spoken} "
+                f"while {name}'s lips remain completely closed.{delivery}"
+            )
+        return f"{name} (S{number}) says: {spoken}{delivery}"
+
+    def slot(kind: str, index: int) -> str:
+        return h3_reference_slot(kind, index, director=director)
+    definitions: list[str] = []
+    retention: list[str] = []
+    picture_sources: dict[str, list[str]] = {}
+    image_uses: dict[str, str] = {}
+    for index, reference in enumerate(references, 1):
+        picture_sources.setdefault(reference.name, []).append(slot("image", index))
+        image_uses[reference.name] = _H3_IMAGE_USES[reference.type]
+    subject_names = {name: f"<Subject {index}>" for index, name in enumerate(picture_sources, 1)}
+    video_slots = {unit_id: slot("video", index) for index, unit_id in enumerate(video_ids, 1)}
+    video_id_pattern = re.compile(r"\b(?:" + "|".join(video_slots) + r")\b", re.I) if video_slots else None
+
+    def render_description(text: str) -> str:
+        description = render_matched_mentions(text, lambda name: subject_names.get(name, name if name in subjects else None))
+        if video_id_pattern is not None:
+            description = video_id_pattern.sub(lambda match: video_slots[match[0].upper()], description)
+        return description
+
+    shots: list[str] = []
+    subject_shots: dict[str, list[int]] = {name: [] for name in picture_sources}
+    shot = 0
+    ranges = list(UNIT_TIME_RANGE.finditer(visual_body))
+    blocks = [(0.0, visual_body)]
+    if ranges:
+        blocks = [
+            (float(match[1]), visual_body[match.end():ranges[i + 1].start() if i + 1 < len(ranges) else len(visual_body)])
+            for i, match in enumerate(ranges)
+        ]
+        if prefix := visual_body[:ranges[0].start()].strip():
+            start, first_body = blocks[0]
+            blocks[0] = (start, f"{prefix}\n{first_body}")
+    for start, block in blocks:
+        minutes, seconds = divmod(start, 60)
+        at = f"At {int(minutes):02d}:{seconds:06.3f},"
+        if shot and _H3_CONTINUOUS_TRANSITION.search(block):
+            shots.append(f"{at} the same shot continues.")
+        else:
+            shot += 1
+            shots.append(f"[Shot {shot}] {at}" if shot > 1 else "[Shot 1]")
+        for line in block.splitlines():
+            payload = _H3_SHOT_FIELD.sub("", line.strip()).strip()
+            if not payload or payload.rstrip("。. ").casefold() in {"none", "n/a", "无"}:
+                continue
+            parts = []
+            for part in split_speech_line(payload):
+                if isinstance(part, str):
+                    for name in extract_mentions(part):
+                        appearances = subject_shots.get(name)
+                        if appearances is not None and (not appearances or appearances[-1] != shot):
+                            appearances.append(shot)
+                    parts.append(render_description(part))
+                else:
+                    parts.append(render_speech(part))
+            shots.append("".join(parts))
+
+    for name, pictures in picture_sources.items():
+        subject = subject_names[name]
+        definitions.append(f"{subject} is {name}, defined by {', '.join(pictures)} for {image_uses[name]}.")
+        appearances = ", ".join(f"[Shot {index}]" for index in subject_shots[name])
+        if appearances:
+            retention.append(f"{subject} (appears in {appearances}): preserve {image_uses[name]}.")
+    for unit_id, video in video_slots.items():
+        definitions.append(f"{video} is the supplied clip for unit {unit_id}.")
+        retention.append(f"{video}: use the reference in the portions described in the shot timeline.")
+    for speaker, index in audio_no.items():
+        audio = slot("audio", index)
+        name = speaker_labels[speaker]
+        definitions.append(f"{audio} supplies the voice of {name} (S{speaker_numbers[speaker]}).")
+        retention.append(f"{audio}: match vocal identity and delivery. Speak the scripted words inside the dialogue tags.")
+
+    style = normalize_style_value(project.get("style_description")) or normalize_style_value(project.get("style"))
+    if style and shots:
+        shots[0] += f" Visual style: {style}."
+    visual = "\n".join(shots)
+    if definitions or has_continuity:
+        sections = [
+            ("subject_definitions", "\n".join(definitions) or "N/A"),
+            ("summary", "[reference generation] Follow the shot timeline and preserve the specified reference features."),
+            ("retention_analysis", "\n".join(retention) or "N/A"),
+            ("detailed_description", visual),
+        ]
+    else:
+        sections = [("integrated_multimodal_description", visual)]
+    sections.extend((key, audio_sections.get(key, "").strip() or "N/A") for key in (
+        "overall_soundscape", "non_diegetic_music",
+    ))
+    return "\n\n".join(f"{key}:\n{value}" for key, value in sections)
 
 
 def _warning_unregistered(name: str) -> dict[str, Any]:
@@ -382,6 +556,9 @@ def _render_segment_two(
                 pieces.append(render_mentions_as_subjects(part, subjects))
             elif not part.speaker or is_audio_only_character(part.speaker):
                 pieces.append(f"{{{part.text}}}")
+            elif part.inner_monologue:
+                name = _speaker_subject(part, catalog)
+                pieces.append(f"<{name}>的内心独白（画外音，嘴唇保持闭合）：{{{part.text}}}")
             elif part.speaker in characters:
                 pieces.append(f"<{_speaker_subject(part, catalog)}>说 {{{part.text}}}")
             else:

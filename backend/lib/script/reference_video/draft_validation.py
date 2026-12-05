@@ -23,7 +23,7 @@ import unicodedata
 from collections.abc import Collection, Container
 from typing import Any
 
-from lib.project.asset_types import asset_name_comparison_key
+from lib.project.asset_types import asset_name_comparison_key, is_audio_only_character
 from lib.references.reference_catalog import build_reference_catalog
 from lib.script.draft_violation import (
     DraftViolation,
@@ -33,9 +33,11 @@ from lib.script.draft_violation import (
     violation_items,
 )
 from lib.script.reference_video.text_parser import (
+    H3_AUDIO_SECTION,
     UNIT_TIME_RANGE,
     SpeechMark,
     derive_references_from_text,
+    extract_mentions,
     find_malformed_mention,
     format_prompt_timeline,
     leading_mention_before_colon,
@@ -134,6 +136,14 @@ def _assert_line_syntax(label: str, text: str, character_references: Container[s
                 params={"label": label, "excerpt": repr(malformed)},
             )
         parts = split_speech_line(line)
+        if any(isinstance(part, SpeechMark) and part.inner_monologue and is_audio_only_character(part.speaker) for part in parts):
+            raise DraftViolation(
+                f"{label} 的心声须归属于实际角色；叙述旁白请使用 `{{旁白}}`",
+                code="dialogue_line_syntax",
+                label=label,
+                line=idx,
+                params={"label": label, "excerpt": repr(line.strip()[:40])},
+            )
         leads_with_speech = bool(parts) and isinstance(parts[0], SpeechMark) and bool(parts[0].speaker)
         # 只有登记角色 + 冒号才判成写坏的台词：场景 / 道具做小标题（``@[酒馆]：木门被风吹开``）
         # 是合法的画面描述写法，按同一形态一概判违约会把正常的 script_plan 产出拒掉。
@@ -197,7 +207,7 @@ def dialogue_speakers(text: str) -> list[str]:
 
 
 def normative_lines(text: str) -> list[tuple[str, str, str]]:
-    """按出现顺序取出全部发声记号：``(kind, speaker, 台词)``，``kind`` 为 dialogue / voiceover。
+    """按出现顺序取出全部发声记号：``(kind, speaker_reference, 台词)``。
 
     prompt_authoring 的保结构 diff 以此为比对项：画面描述可自由展开，发声记号必须逐字不变。
 
@@ -209,7 +219,7 @@ def normative_lines(text: str) -> list[tuple[str, str, str]]:
     result: list[tuple[str, str, str]] = []
     for line in text.splitlines():
         result.extend(
-            ("dialogue" if mark.speaker else "voiceover", mark.speaker, mark.text) for mark in line_speech_marks(line)
+            (mark.kind, mark.speaker_reference, mark.text) for mark in line_speech_marks(line)
         )
     return result
 
@@ -395,6 +405,22 @@ def validate_prompt_timeline(label: str, text: str, duration_seconds: int) -> No
         text, _ = split_h3_video_references(text)
     except ValueError as exc:
         raise DraftViolation(f"{label} 的参考视频声明无效。{exc}", code="invalid_prompt_timeline", label=label) from exc
+    if match := H3_AUDIO_SECTION.search(text):
+        appendix = text[match.start():]
+        headings = [heading[1] for heading in H3_AUDIO_SECTION.finditer(appendix)]
+        if (
+            headings != ["overall_soundscape", "non_diegetic_music"]
+            or UNIT_TIME_RANGE.search(appendix)
+            or normative_lines(appendix)
+            or extract_mentions(appendix)
+        ):
+            raise DraftViolation(
+                f"{label} 的 H3 声音附录须在时间轴后依次写 overall_soundscape 和 non_diegetic_music，"
+                "发声记号和资产引用须留在对应时段。",
+                code="invalid_prompt_timeline",
+                label=label,
+            )
+        text = text[:match.start()]
     text = format_prompt_timeline(text)
     previous_end = 0
     has_body = False
@@ -459,8 +485,9 @@ def assert_dialogue_preserved(label: str, script_plan_text: str, prompt_authorin
     """
 
     def _speech_syntax(line: tuple[str, str, str]) -> str:
-        _kind, speaker, spoken = line
-        return f"@[{speaker}]{{{spoken}}}" if speaker else f"{{{spoken}}}"
+        kind, speaker, spoken = line
+        marker = "~" if kind == "inner_monologue" else ""
+        return f"@[{speaker}]{marker}{{{spoken}}}" if speaker else f"{{{spoken}}}"
 
     before = normative_lines(script_plan_text)
     after = normative_lines(prompt_authoring_text)

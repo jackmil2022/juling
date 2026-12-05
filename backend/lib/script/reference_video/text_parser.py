@@ -9,6 +9,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 from lib.project.asset_types import asset_name_comparison_key, is_audio_only_character
 from lib.references.reference_catalog import (
@@ -19,7 +20,10 @@ from lib.references.reference_catalog import (
 )
 from lib.script.script_models import ReferenceResource
 
+ReferenceSpeechKind = Literal["dialogue", "inner_monologue", "voiceover"]
+
 UNIT_TIME_RANGE = re.compile(r"^[ \t]*\[([0-9]{1,3}(?:\.[05])?)s-([0-9]{1,3}(?:\.[05])?)s\]", re.MULTILINE)
+H3_AUDIO_SECTION = re.compile(r"(?m)^(overall_soundscape|non_diegetic_music):[ \t]*")
 UNTIMED_SPEECH_APPENDIX = re.compile(r"\n[ \t]*\n(?=(?:Dialogue|Voiceover|Voice_Profiles):)")
 
 
@@ -50,7 +54,7 @@ def pad_video_timeline(text: str, planned: int | float, requested: int) -> str:
 _TIMELINE_FIELD = re.compile(
     r"@\[[^\]\n]*\]|(?:^|(?<=[。；;.!?！？ \t]))[ \t]*"
     r"(?=(?:镜头|转场|画面(?:[ \t]*/[ \t]*动作)?|动作|特效|声音|音效|台词|旁白|"
-    r"shot|camera(?: shot)?|transition|visuals?|action|vfx|effects?|sound(?: effects?)?|audio|dialogue|voiceover)[ \t]*[:：])",
+    r"shot|camera(?: shot)?|transition|visuals?|action|vfx|effects?|sound(?: effects?)?|audio|dialogue|inner monologue|voiceover)[ \t]*[:：])",
     re.IGNORECASE,
 )
 
@@ -192,6 +196,13 @@ class SpeechMark:
     raw: str
     #: 说话人位写下的衍生名；裸本体名与画外音为空串。
     derivative: str = ""
+    inner_monologue: bool = False
+
+    @property
+    def kind(self) -> ReferenceSpeechKind:
+        if self.inner_monologue:
+            return "inner_monologue"
+        return "dialogue" if self.speaker else "voiceover"
 
     @property
     def speaker_reference(self) -> str:
@@ -202,7 +213,7 @@ class SpeechMark:
 def split_speech_line(line: str) -> list[str | SpeechMark]:
     """把一行拆成「画面描述片段」与「发声记号」的有序序列（记号可出现在行内任意位置）。
 
-    发声记号有两种，语言无关：``{台词}`` 是画外音；紧接在 ``@[角色]`` 之后（中间允许空白
+    ``@[角色]~{心声}`` 是有归属的未出口心声。``{台词}`` 是叙述旁白；紧接在 ``@[角色]`` 之后（中间允许空白
     或一个中英冒号）的 ``{台词}`` 是该角色说这句话。``@[角色]：{台词}`` 独占一行是后者的
     一个特例，同样合法。
 
@@ -244,8 +255,13 @@ def split_speech_line(line: str) -> list[str | SpeechMark]:
         head = open_index
         while head > cursor and text[head - 1].isspace():
             head -= 1
+        inner_monologue = head > cursor and text[head - 1] == "~"
+        if inner_monologue:
+            head -= 1
+            while head > cursor and text[head - 1].isspace():
+                head -= 1
         separator_colon = False
-        if head > cursor and text[head - 1] in _SPEAKER_SEPARATORS:
+        if not inner_monologue and head > cursor and text[head - 1] in _SPEAKER_SEPARATORS:
             head -= 1
             separator_colon = True
             while head > cursor and text[head - 1].isspace():
@@ -261,13 +277,16 @@ def split_speech_line(line: str) -> list[str | SpeechMark]:
                 scan = close_index + 1
                 continue
             start = mention[0]
-        elif head > cursor and (text[head - 1] == "]" or (separator_colon and text[head - 1] in _SPEAKER_SEPARATORS)):
+        elif inner_monologue or (head > cursor and (
+            text[head - 1] == "]" or (separator_colon and text[head - 1] in _SPEAKER_SEPARATORS)
+        )):
             scan = close_index + 1
             continue
 
         if start > cursor:
             parts.append(text[cursor:start])
-        parts.append(SpeechMark(speaker=speaker, text=inner, raw=text[start : close_index + 1], derivative=derivative))
+        parts.append(SpeechMark(speaker=speaker, text=inner, raw=text[start : close_index + 1],
+                                derivative=derivative, inner_monologue=inner_monologue))
         cursor = close_index + 1
         scan = cursor
 

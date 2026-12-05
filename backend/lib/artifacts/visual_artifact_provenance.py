@@ -22,7 +22,7 @@ from lib.prompts.prompt_utils import project_storyboard_image_prompt
 from lib.prompts.reference_image_numbering import reference_image_label
 from lib.script.grid.prompt_builder import project_grid_image_prompt
 from lib.script.reference_video.request_projection import ResolvedReferenceAsset
-from lib.script.reference_video.text_parser import render_matched_mentions, strip_speech_marks
+from lib.script.reference_video.text_parser import render_matched_mentions, split_speech_line
 
 
 @dataclass(frozen=True, slots=True)
@@ -623,12 +623,18 @@ def _add_style_description(inputs: dict[str, object], style_description: str) ->
 def _reference_visual_lines(text: str) -> list[str]:
     """产物依据只取画面描述：剥掉全部发声记号后剩下的文本。
 
-    台词改一个字不该让已生成的视频判过期——画面依据里不能含台词，而记号可写在行内任意
-    位置，故按记号逐段剔除而非整行跳过，同一行里的画面描述照常留下。
+    画面依据不含发声原文。同一行里的画面描述照常留下；角色心声保留归属和位置，
+    因为从对白切换为心声会改变角色口型。
     """
     lines: list[str] = []
     for raw_line in text.splitlines():
-        line = strip_speech_marks(raw_line).strip()
+        visual_parts: list[str] = []
+        for part in split_speech_line(raw_line):
+            if isinstance(part, str):
+                visual_parts.append(part)
+            elif part.inner_monologue:
+                visual_parts.append(f"@[{part.speaker_reference}]~{{}}")
+        line = "".join(visual_parts).strip()
         if line:
             lines.append(line)
     return lines
