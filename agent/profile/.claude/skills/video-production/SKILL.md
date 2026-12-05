@@ -22,7 +22,7 @@ description: 编排广告、带货短片、小说转短视频等项目；用于�
 
 编排只按 `mcp__juling__get_workflow_plan` 的 `steps[]`、`status.operations` 和 `next_action` 调度，[工作流计划](references/workflow-plan.md)说明准入、状态和恢复。到视频生成、档位确认或视频准入修复时，使用[视频生成正文的计划内执行规则](references/video-generation.md#在项目编排中生成)，不要另选范围或重复提交。到首剪时按当前模式补齐需要的 TTS 旁白，再建立时间线。
 
-主 Agent 负责计划、确认、派发和收取摘要。按计划的 `preprocessor` 派发脚本规划，`create-episode-script` 编写正式剧本提示词，`generate-assets` 执行指定生成，`review-images` 审图，`review-footage` 只读审片。派发只传文件路径和关键参数，每次完成一个目标。后端从本技能的 `agents/` 注册 `review-footage`。
+主 Agent 负责计划、确认、派发和收取摘要。按 [单集脚本规划技能](../script-planning/SKILL.md) 直接执行脚本规划，`create-episode-script` 编写正式剧本提示词，`generate-assets` 执行指定生成，`review-images` 审图，`review-footage` 只读审片。派发只传文件路径和关键参数，每次完成一个目标。后端从本技能的 `agents/` 注册 `review-footage`。
 
 制作计划给出 `plan_episodes` 或 `reset_episode_planning` 时，使用[分集规划技能](../episode-planning/SKILL.md)执行。
 

@@ -1,6 +1,6 @@
 ---
 name: h3-prompt-writing
-description: 在剧灵中规划单集脚本、编写或重写分镜与参考生视频提示词、修改正式剧本、修复草稿或引用、生成或重做广告脚本，以及按明确要求修复项目数据升级。也为 MiniMax H3 Image、MiniMax H3 视频、H3 Director 和 Pika H3 编写图像或视频提示词，或按明确要求通过 MiniMax CLI（mmx）生成。
+description: 在剧灵中编写或重写分镜与参考生视频提示词、修改正式剧本、修复草稿或引用、生成或重做广告脚本，以及按明确要求修复项目数据升级。兼容旧单集脚本规划命令，转交 script-planning 技能。也为 MiniMax H3 Image、MiniMax H3 视频、H3 Director 和 Pika H3 编写图像或视频提示词，或按明确要求通过 MiniMax CLI（mmx）生成。
 ---
 
 # 剧灵脚本与 H3 提示词

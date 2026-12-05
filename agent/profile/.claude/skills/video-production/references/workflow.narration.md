@@ -59,29 +59,12 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 **触发**：`next_action.type == "prepare_script_plan"`
 
-dispatch `next_action.args.preprocessor` 指名的子智能体，产出 `drafts/episode_{N}/` 下对应的 script_plan
-中间文件。**不要自己按 `generation_mode` × `content_mode` 反推该选谁**：服务端在同一张规则表上得出
-`preprocessor`，profile 侧再推一遍只会造出第二个真相源。各 script_plan 文件与 schema 的对应关系见
-`.claude/skills/h3-prompt-writing/references/generation-modes.md`。
-
-dispatch prompt 通用参数：项目名称、项目路径、目标集的集 ID（`target.episode`）及其标题与播出位置、本集小说文件路径（`target.source`）；可选附加指令（用户对本次生成的要求等任何需带给子智能体的临时上下文，原文透传）。
-
-若 `next_action.args` 含 `expected_stale_script_plan_revision`，子智能体成功产出正式 script_plan 后必须调用
-`mcp__juling__complete_script_plan_rebuild({"episode_id": N, "expected_stale_script_plan_revision": next_action.args.expected_stale_script_plan_revision})`。
-该完成事实不可用“文件内容是否变化”推断：确定性重建可能产出完全相同的 JSON。工具报冲突时刷新计划，
-不得用旧参数重试。
-
-（两个脚本规划子智能体会自行读 project.json + 调用
-`mcp__juling__get_video_capabilities({})`
-拿到模型能力与用户偏好；主 Agent 不需要预先注入角色/场景/道具列表或
-`supported_durations` / `max_duration` / `max_reference_images` / `default_duration` / `episode_target_duration` 等数据。）
-
-**本集新增资产随规划产出**：资产识别在逐集脚本规划里完成。子智能体以已登记资产的名字、别名与描述认人，本集未登记的角色 / 场景 / 道具写进 script_plan 顶层的 `new_assets`，每项带处理决定（`register` 登记为新资产 / `merge` 归到已有资产 / `derivative` 登记为角色衍生 / `skip` 不登记）与一句依据。资产表为空时照常 dispatch 脚本规划。
+主 Agent 读取 [单集脚本规划技能](../../script-planning/SKILL.md)，使用当前计划、目标集 ID 和用户附加要求直接调用 `mcp__juling__generate_script_plan`。该技能统一处理新增资产、stale 重建完成回执、任务结果核对和内容确认交接。
 
 **内容确认后的内容修改在正式脚本上做**：内容确认把脚本规划整集转为正式脚本 `scripts/episode_{N}.json`，此后正式脚本是该集内容的唯一真相源，脚本规划只读（Web 端保存，以及 Agent 取回、修改、晋升编辑副本，都返回 `script_plan_confirmed`）。
 
 - **修改内容**：用户要改分镜旁白正文 `novel_text`，或参考生视频单元正文 `text` 与对应原文 `source_text` 时，先 `mcp__juling__get_episode_script` 取正文与 revision，再用一次 `mcp__juling__patch_episode_script` 的 `update` 写回，不改脚本规划、不重跑编写。写入的非空对应原文须是本集源文 `source/episode_{N}.txt` 的逐字子串（空白归一后比对，可截取首尾、中间不得删改；本集源文缺失时比对项目源文），项目有源文时服务端校验，不符以 `source_text_not_verbatim` 拒绝；清空对应原文不校验。分镜改了旁白正文后若要让提示词跟上，由用户决定是否用 `generate_episode_script` 带 `entry_ids` 与 `rewrite: true` 显式重写这几条；参考生视频的编写会改写单元正文，对刚改过正文的单元显式重写会覆盖这次修改，须先向用户说明
-- **整集重做**：只有用户要推倒整集时，才重新 dispatch 脚本规划子智能体（操作类型写「整集重做」）重跑脚本规划。新的脚本规划写出后本集内容确认回到待确认（计划的 `gates.script_plan_review.state` 为 `pending`），但旧正式脚本仍在用，计划不会停在 `confirm_script_plan`，`next_action` 照常指向旧正式脚本的下游动作；整集重做时不要跟随它，也不要调 `generate_episode_script`——它会去编写即将被覆盖的旧正式脚本，按下述流程直接调 `confirm_script_review`。该集已有正式脚本时确认就是覆盖：`confirm_script_review` 返回 `script_overwrite_required`，回执正文是服务端生成的丢失清单（与 Web 确认框同一份文本，含配音、尾帧、宫格归属）。先把清单原文转述给用户，得到明确同意后，才以 `overwrite_revision=params.script_overwrite.revision` 重新确认；覆盖后全部条目待编写
+- **整集重做**：只有用户明确要求整集重做时，才按 [单集脚本规划技能](../../script-planning/SKILL.md) 重跑规划和处理内容确认。覆盖完成后全部条目待编写。
 - **提示词编写**：`generate_episode_script` 默认补缺，已有的图片 / 视频提示词（包括用户手写的）原样保留；`entry_ids` 只划定范围，只在用户明确要求覆盖某几条时再加 `rewrite: true`，并按回执的丢失清单取得同意后传回令牌
 
 ---

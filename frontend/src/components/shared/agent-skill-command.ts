@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { DraftDocType } from "@/types/reference-video";
 
 const SKILL_COMMAND = "/h3-prompt-writing";
+const SCRIPT_PLANNING_COMMAND = "/script-planning";
 
 type ScriptSkillTask = { episode_id: number; instructions?: string } & (
   | { mode: "plan"; replace_pending?: boolean }
@@ -14,7 +15,8 @@ type ScriptSkillTask = { episode_id: number; instructions?: string } & (
 
 /** 把任务数据作为斜杠技能参数，执行步骤由对应的 SKILL.md 定义。 */
 export function scriptSkillCommand(task: ScriptSkillTask): string {
-  return `${SKILL_COMMAND} script ${JSON.stringify(task)}`;
+  const command = task.mode === "plan" ? SCRIPT_PLANNING_COMMAND : `${SKILL_COMMAND} script`;
+  return `${command} ${JSON.stringify(task)}`;
 }
 
 /** 将草稿定位交给技能，违约和当前版本以服务端读取结果为准。 */
@@ -94,7 +96,7 @@ export function presentSkillCommand(original: string, t: TFunction): SkillComman
     }
   }
 
-  const script = /^(\/h3-prompt-writing script|\/generate-script) (\{.+\})$/.exec(firstLine);
+  const script = /^(\/script-planning|\/h3-prompt-writing script|\/generate-script) (\{.+\})$/.exec(firstLine);
   if (!script) return null;
   const task = readArguments(script[2]);
   if (!task || typeof task.episode_id !== "number") return null;

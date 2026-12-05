@@ -248,7 +248,8 @@ class OptionsAssembler:
             "新建、继续项目、查进度、视频生成、旁白、剪辑和出片用 video-production 的对应分支。"
             "修改项目、一般源文编辑或处理回收站时先读 manage-project。"
             "图像素材、角色参考音频和供应商素材库用 generate-assets，"
-            "源文清洗与分集、脚本与草稿、项目升级修复和 H3 专用提示词用 h3-prompt-writing 的对应分支。"
+            "源文清洗与分集用 episode-planning，单集脚本规划用 script-planning，"
+            "正式脚本与草稿、项目升级修复和 H3 专用提示词用 h3-prompt-writing 的对应分支。"
             "自定义端点用 adapt-custom-endpoint。",
             "- 生成、文本处理、项目与脚本编辑、能力查询均用 mcp__juling__*。禁止用 Write、Edit 或 Bash 直接修改 project.json、"
             "scripts/、source/、媒体目录或版本历史。禁止编写代码、读取受保护的配置和凭据、读取项目及授权记忆目录之外的数据。"
