@@ -1,6 +1,6 @@
 /** 模版的触发方；`name` 是工具名、用户操作名或任务类型，取值由后端封闭声明。 */
 export interface PromptTemplateTrigger {
-  kind: "agent_tool" | "user_action" | "generation_task";
+  kind: "agent_tool" | "user_action" | "generation_task" | "provider_adapter";
   name: string;
 }
 
@@ -49,6 +49,7 @@ export interface JsonSchemaNode {
 
 export interface PromptTemplateDetail {
   template: PromptTemplateMeta;
+  skill: string;
   source: string;
   /** 按首次引用顺序；变体族展开为全部轴值。 */
   partials: PromptTemplatePartial[];

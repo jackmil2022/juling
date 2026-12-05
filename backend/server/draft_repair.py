@@ -27,6 +27,7 @@ from lib.config.resolver import NoAvailableProviderError
 from lib.generation.video_request_facts import VideoRequestFactsError
 from lib.infra.content_digest import unprefixed
 from lib.infra.text_utils import strip_json_code_fences
+from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.script.draft_quarantine import (
     DRAFT_OWNER_AGENT,
@@ -134,7 +135,7 @@ def build_repair_prompt(
     *,
     source_text: str | None,
     instructions: str | None,
-) -> str:
+) -> SkillPrompt:
     targets: list[dict[str, Any]] | None = None
     messages: list[str] | None = None
     if scope.indices is None:
@@ -149,7 +150,7 @@ def build_repair_prompt(
             }
             for index in scope.indices
         ]
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/draft_repair",
         document=_DOCUMENTS[kind],
         root=scope.root,
@@ -235,7 +236,7 @@ class DraftRepair:
             TextTaskType.SCRIPT, self.ctx.project_name, purpose=CallPurpose.SCRIPT_GENERATION
         )
         result = await generator.generate(
-            BackendTextGenerationRequest(prompt=prompt, max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS),
+            BackendTextGenerationRequest.from_skill(prompt, max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS),
             project_name=self.ctx.project_name,
             require_complete=True,
         )

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from lib.project.asset_types import asset_name_comparison_key
+from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.script.reference_video.text_parser import render_mentions
 
 logger = logging.getLogger(__name__)
@@ -32,21 +33,16 @@ REFERENCE_IMAGES_KEY = "Reference_Images"
 #: 上一镜的参考图在参考图证据里的角色名。
 PREVIOUS_STORYBOARD_ROLE = "previous_storyboard"
 
-#: 上一镜的参考图的约束句，随槽位清单发给模型。
-PREVIOUS_STORYBOARD_REFERENCE_DESCRIPTION = "只参考构图与色调"
-
 #: 参考图超限被去尾时的 warning key，与参考生视频路线共用同一条 i18n 文案。
 REFERENCE_IMAGES_CLAMPED_WARNING = "ref_too_many_images"
 
-#: 按资产类型的类型说明；商品条目并入保真要求。
-_TYPE_DESCRIPTIONS: dict[str, str] = {
-    "product": "商品参考图。保持商品外形、结构比例、材质、配色和可见标识一致；位置、视角和露出程度按正文。",
-    "character": "角色参考图。保持面孔、发型、体态和服装一致；姿态、朝向和站位按正文。",
-    "scene": "场景参考图。参照空间布局、环境材质和背景地标，把人物和道具放入同一空间。",
-    "prop": "道具参考图。参照形状、比例和材质；持握、放置及与人物的尺度关系按正文。",
+_REFERENCE_USES = (PREVIOUS_STORYBOARD_ROLE, "character", "scene", "prop", "product")
+_DESCRIPTIONS = {
+    use: builtin_templates.render(
+        "storyboard/image_reference_use", role={key: key == use for key in _REFERENCE_USES}
+    )
+    for use in (*_REFERENCE_USES, None)
 }
-_PREVIOUS_STORYBOARD_DESCRIPTION = f"上一镜的参考图，{PREVIOUS_STORYBOARD_REFERENCE_DESCRIPTION}；人物和物件以本镜正文为准。"
-_EXTRA_DESCRIPTION = "补充参考图，按正文指定的用途使用。"
 
 
 class ReferenceImageSlot(Protocol):
@@ -69,10 +65,9 @@ def reference_image_label(position: int) -> str:
 
 def _describe(slot: ReferenceImageSlot) -> str:
     if slot.role == PREVIOUS_STORYBOARD_ROLE:
-        return _PREVIOUS_STORYBOARD_DESCRIPTION
-    if slot.logical_type in _TYPE_DESCRIPTIONS:
-        return _TYPE_DESCRIPTIONS[slot.logical_type]
-    return _EXTRA_DESCRIPTION
+        return _DESCRIPTIONS[PREVIOUS_STORYBOARD_ROLE]
+    logical_type = slot.logical_type if slot.logical_type != PREVIOUS_STORYBOARD_ROLE else None
+    return _DESCRIPTIONS.get(logical_type, _DESCRIPTIONS[None])
 
 
 def reference_images_declaration(references: Sequence[ReferenceImageSlot]) -> list[str]:
@@ -169,7 +164,6 @@ def render_reference_mentions(text: str, references: Sequence[ReferenceImageSlot
 
 
 __all__ = [
-    "PREVIOUS_STORYBOARD_REFERENCE_DESCRIPTION",
     "PREVIOUS_STORYBOARD_ROLE",
     "REFERENCE_IMAGES_CLAMPED_WARNING",
     "REFERENCE_IMAGES_KEY",

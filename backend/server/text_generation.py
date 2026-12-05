@@ -1033,7 +1033,7 @@ async def generate_drama_script_plan(
 
         if request.dry_run:
             return TextGenerationResult(
-                f"DRY RUN — 以下是将发送给文本模型的 Prompt:\n\n{prompt}\n\nPrompt 长度: {len(prompt)} 字符"
+                f"DRY RUN — 以下是技能规则与任务输入:\n\n{prompt.preview()}"
             )
 
         draft_path = quarantine_path(project_path, episode, QUARANTINE_KIND_DRAMA_SCRIPT_PLAN)
@@ -1051,8 +1051,8 @@ async def generate_drama_script_plan(
             TextTaskType.SCRIPT, project_name=project_name, purpose=CallPurpose.SCRIPT_GENERATION
         )
         result = await generator.generate(
-            BackendTextGenerationRequest(
-                prompt=prompt,
+            BackendTextGenerationRequest.from_skill(
+                prompt,
                 response_schema=schema,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             ),
@@ -1809,7 +1809,7 @@ async def generate_reference_script_plan(
 
         if request.dry_run:
             return TextGenerationResult(
-                f"DRY RUN — 以下是将发送给文本模型的 Prompt:\n\n{prompt}\n\nPrompt 长度: {len(prompt)} 字符"
+                f"DRY RUN — 以下是技能规则与任务输入:\n\n{prompt.preview()}"
             )
 
         draft_path = quarantine_path(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN)
@@ -1827,8 +1827,8 @@ async def generate_reference_script_plan(
             TextTaskType.SCRIPT, project_name=project_name, purpose=CallPurpose.SCRIPT_GENERATION
         )
         result = await generator.generate(
-            BackendTextGenerationRequest(
-                prompt=prompt,
+            BackendTextGenerationRequest.from_skill(
+                prompt,
                 response_schema=schema,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             ),
@@ -1981,7 +1981,7 @@ async def generate_narration_script_plan(
 
         if request.dry_run:
             return TextGenerationResult(
-                f"DRY RUN — 以下是将发送给文本模型的 Prompt:\n\n{prompt}\n\nPrompt 长度: {len(prompt)} 字符"
+                f"DRY RUN — 以下是技能规则与任务输入:\n\n{prompt.preview()}"
             )
 
         draft_path = quarantine_path(project_path, episode, QUARANTINE_KIND_NARRATION_SCRIPT_PLAN)
@@ -1998,8 +1998,8 @@ async def generate_narration_script_plan(
             TextTaskType.SCRIPT, project_name=project_name, purpose=CallPurpose.SCRIPT_GENERATION
         )
         result = await generator.generate(
-            BackendTextGenerationRequest(
-                prompt=prompt,
+            BackendTextGenerationRequest.from_skill(
+                prompt,
                 response_schema=NarrationScriptPlanDraft,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             ),

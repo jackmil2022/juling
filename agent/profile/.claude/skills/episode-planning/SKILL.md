@@ -9,6 +9,8 @@ description: 在剧灵中清洗已登记的整本源文，首次、接续或为�
 
 用 Read 按需加载[模型规则、功能入口和诊断](references/planning-rules.md)。查询如何切分、要调整体量或章节约束、处理候选方案，或遇到规划失败时使用此参考。
 
+每批窗口的 `prompt` 由[分集规划规则](references/prompts/text/episode_plan.md)和已登记源文渲染。执行时使用工具返回的完整窗口。
+
 ## 核对来源和设置
 
 1. 用 `mcp__juling__get_project_content` 取 `whole_source_files`，与 `mcp__juling__list_source_files` 核对。按登记顺序规划，`source/episode_{集 ID}.txt` 是派生文件。用户已切好的集用 `mcp__juling__upload_source`（`role: episode`）逐集原样登记，或引导在集页填写，保留用户给定的边界和顺序。

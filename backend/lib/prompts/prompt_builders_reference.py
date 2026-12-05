@@ -15,6 +15,7 @@ from __future__ import annotations
 from lib.infra.text_metrics import reading_unit_noun
 from lib.prompts.prompt_builders_script import outline_slot, overview_slot, project_asset_appearances
 from lib.prompts.prompt_rules.asset_appearance import asset_reference_names
+from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.speech.speech_rate import speech_rate_units_per_second
 
@@ -55,7 +56,7 @@ def build_reference_units_split_prompt(
     episode_outline: dict | None = None,
     next_episode_outline: dict | None = None,
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """Step-1 video_unit 拆分 prompt：源文 → 扁平 unit 表（时长 + 原文锚 + 引用语法正文）。
 
     由 ``generate_script_plan`` 的参考生视频变体消费。script_plan 定的是**结构与内容契约**——
@@ -128,7 +129,7 @@ def build_reference_units_split_prompt(
     source_language = source_language if isinstance(source_language, str) else None
     speech_rate = speech_rate_units_per_second(source_language, speech_rate_override)
 
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/reference_video_script_plan",
         source_kind="screenplay" if source_kind == "screenplay" else "novel",
         target_language=target_language,
@@ -183,7 +184,7 @@ def build_reference_video_prompt(
     aspect_ratio: str = "9:16",
     target_language: str = "中文",
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """构建参考生视频 prompt_authoring（提示词编写）的 LLM Prompt。
 
     prompt_authoring 只做一件事：把 script_plan 每个 unit 的正文按同一份书写语法扩写出视觉层，**保结构**——
@@ -198,7 +199,7 @@ def build_reference_video_prompt(
         max_refs: 当前视频模型支持的最大参考图数；为 None 时不写入硬性数量约束。
         instructions: 附加指令正文；空 / None 时不渲染该分节。
     """
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/reference_video_prompt_authoring",
         target_language=target_language,
         project_overview=overview_slot(project_overview),

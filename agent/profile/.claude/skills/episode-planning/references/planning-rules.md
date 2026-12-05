@@ -32,7 +32,7 @@
 
 | 内容 | 仓库路径或符号 |
 |---|---|
-| 实际发送给模型的提示词 | `backend/lib/prompts/prompt_templates/templates/text/episode_plan.md`，以及 `templates/partials/text/episode_plan/` 下的小说／剧本、剧情演绎／旁白变体、前情与失败提示片段。 |
+| 实际发送给模型的提示词 | [分集窗口配方](prompts/text/episode_plan.md)，以及 `prompts/partials/text/episode_plan/` 下的小说／剧本、剧情演绎／旁白变体、前情与失败提示片段。 |
 | Agent 工具声明与执行 | `backend/server/agent_toolset/episode_planning.py`，`backend/server/tool_runtime.py` 中的 `plan_episodes`、`_execute_plan_episodes`。 |
 | 模型、窗口、锚点与体量 | `backend/lib/episode/episode_planner.py`、`backend/lib/episode/episode_target_volume.py`、`backend/lib/speech/speech_rate.py`。 |
 | 准入、续分、重置、候选与手工管理 | `backend/lib/workflow/operation_admission.py`、`backend/lib/episode/episode_reset.py`、`backend/lib/episode/episode_replan.py`、`backend/server/routers/episode_planning.py`、`backend/server/routers/episodes_view.py`。 |

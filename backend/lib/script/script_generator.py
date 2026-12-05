@@ -71,6 +71,7 @@ from lib.prompts.prompt_builders_ad import (
     build_ad_shot_prompt_authoring_prompt,
 )
 from lib.prompts.prompt_builders_reference import build_reference_video_prompt
+from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_builders_script import (
     build_drama_prompt,
     build_narration_prompt,
@@ -609,8 +610,8 @@ class ScriptGenerator:
             len(targets.items),
         )
         result = await self._generate_text(
-            TextGenerationRequest(
-                prompt=await self._build_visual_prompt(episode, targets, instructions),
+            TextGenerationRequest.from_skill(
+                await self._build_visual_prompt(episode, targets, instructions),
                 response_schema=_VISUAL_RESPONSE_SCHEMA[targets.kind],
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )
@@ -669,7 +670,7 @@ class ScriptGenerator:
 
     async def _build_visual_prompt(
         self, episode: int, targets: PromptAuthoringTargets, instructions: str | None
-    ) -> str:
+    ) -> SkillPrompt:
         """分镜类条目（segments / scenes / shots）的视觉层 prompt：输入是正式剧本里这些条目的内容字段。"""
         entries = list(targets.entries)
         retained = [f"本集片头是 {targets.opening_id}：若在本次编写范围内，首镜必须选参考图。"]
@@ -975,7 +976,7 @@ class ScriptGenerator:
 
     def _build_drama_prompt_authoring_prompt(
         self, content_scenes: list, episode: int, instructions: str | None = None
-    ) -> str:
+    ) -> SkillPrompt:
         """构建 drama prompt_authoring（视觉层）prompt：把 script_plan 内容渲染为输入，仅求 image_prompt / video_prompt。"""
         characters = self.project_json.get("characters")
         characters = characters if isinstance(characters, dict) else {}
@@ -1025,8 +1026,8 @@ class ScriptGenerator:
             formal_baseline = previous.fingerprint
         logger.info("正在生成第 %d 集剧本...", episode)
         result = await self._generate_text(
-            TextGenerationRequest(
-                prompt=prompt,
+            TextGenerationRequest.from_skill(
+                prompt,
                 response_schema=schema,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )
@@ -1112,7 +1113,7 @@ class ScriptGenerator:
 
     async def _compose_ad(
         self, episode: int, gen_mode: str | None, instructions: str | None
-    ) -> tuple[str, type[BaseModel]]:
+    ) -> tuple[SkillPrompt, type[BaseModel]]:
         """ad 分支的 (prompt, response_schema) 构造，generate/build_prompt 共用。
 
         reference 路径不消费供应商能力（unit 编排时长不按供应商档位量化），跳过能力查询；
@@ -1129,7 +1130,7 @@ class ScriptGenerator:
 
     def _build_ad_prompt(
         self, episode: int, gen_mode: str | None, supported: list[int] | None, instructions: str | None
-    ) -> str:
+    ) -> SkillPrompt:
         """构建广告/短片 prompt：按 brief 和商品信息规划，不读 script_plan 中间文件。
 
         storyboard 路径把 supported_durations 作为单分镜时长枚举写进 prompt；参考生视频
@@ -1202,15 +1203,15 @@ class ScriptGenerator:
             if entry_ids:
                 raise PromptAuthoringTargetError(f"集（id={episode}）尚无正式脚本，entry_ids 无从对应")
             prompt, _schema = await self._compose_ad(episode, self.generation_mode, instructions)
-            return prompt
+            return prompt.preview()
         if not targets.entries:
             return _NO_ENTRY_TO_AUTHOR_NOTE
         if targets.kind != "video_units":
-            return await self._build_visual_prompt(episode, targets, instructions)
+            return (await self._build_visual_prompt(episode, targets, instructions)).preview()
         if self.content_mode == "ad":
-            return self._build_ad_reference_prompt_authoring_prompt(episode, targets, instructions)
+            return self._build_ad_reference_prompt_authoring_prompt(episode, targets, instructions).preview()
         facts = await self._fetch_video_request_facts()
-        return self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions)
+        return self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions).preview()
 
     @property
     def _storyboard_bucket(self) -> VideoGenerationType:
@@ -1759,7 +1760,7 @@ class ScriptGenerator:
 
     def _build_reference_prompt_authoring_prompt(
         self, episode: int, targets: PromptAuthoringTargets, facts: PlanningVideoFacts, instructions: str | None
-    ) -> str:
+    ) -> SkillPrompt:
         return build_reference_video_prompt(
             project_overview=self.project_json.get("overview", {}),
             style=self.project_json.get("style", ""),
@@ -1823,8 +1824,8 @@ class ScriptGenerator:
         max_refs = self._resolve_max_refs(facts)
         logger.info("正在为第 %d 集编写提示词（video_units，%d/%d 个单元）...", episode, len(units), len(targets.items))
         result = await self._generate_text(
-            TextGenerationRequest(
-                prompt=self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions),
+            TextGenerationRequest.from_skill(
+                self._build_reference_prompt_authoring_prompt(episode, targets, facts, instructions),
                 response_schema=ReferencePromptAuthoringFlatScript,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )
@@ -1967,8 +1968,8 @@ class ScriptGenerator:
             len(targets.items),
         )
         result = await self._generate_text(
-            TextGenerationRequest(
-                prompt=self._build_ad_reference_prompt_authoring_prompt(episode, targets, instructions),
+            TextGenerationRequest.from_skill(
+                self._build_ad_reference_prompt_authoring_prompt(episode, targets, instructions),
                 response_schema=ReferencePromptAuthoringFlatScript,
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )
@@ -2027,7 +2028,7 @@ class ScriptGenerator:
 
     def _build_ad_shot_prompt_authoring_prompt(
         self, episode: int, targets: PromptAuthoringTargets, instructions: str | None
-    ) -> str:
+    ) -> SkillPrompt:
         return build_ad_shot_prompt_authoring_prompt(
             **self._ad_prompt_common(episode, instructions),
             shots=[item for item in targets.items if isinstance(item, dict)],
@@ -2036,7 +2037,7 @@ class ScriptGenerator:
 
     def _build_ad_reference_prompt_authoring_prompt(
         self, episode: int, targets: PromptAuthoringTargets, instructions: str | None
-    ) -> str:
+    ) -> SkillPrompt:
         return build_ad_reference_prompt_authoring_prompt(
             **self._ad_prompt_common(episode, instructions),
             units=[item for item in targets.items if isinstance(item, dict)],

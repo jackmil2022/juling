@@ -1,8 +1,8 @@
-"""随核心库分发的生产模版实例。"""
+"""从内置 Agent 技能加载生产提示词。"""
 
-from pathlib import Path
+from lib.agent.agent_profile import builtin_agent_profile_dir
 
 from .engine import PromptTemplates
 
-BUILTIN_DIRECTORY = Path(__file__).parent / "templates"
-builtin_templates = PromptTemplates(BUILTIN_DIRECTORY)
+BUILTIN_SKILLS = builtin_agent_profile_dir() / ".claude" / "skills"
+builtin_templates = PromptTemplates(BUILTIN_SKILLS)

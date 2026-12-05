@@ -25,8 +25,14 @@ SKILL_AGENT_PATHS = {
 }
 
 
-def agent_profile_dir() -> Path:
+def builtin_agent_profile_dir(project_root: Path = PROJECT_ROOT) -> Path:
+    source = project_root / "agent" / "profile"
+    packaged = Path(__file__).parent / "builtin_profile"
+    return packaged if not source.is_dir() and packaged.is_dir() else source
+
+
+def agent_profile_dir(project_root: Path = PROJECT_ROOT) -> Path:
     override = os.getenv("JULING_PROFILE_DIR", "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    return PROJECT_ROOT / "agent" / "profile"
+    return builtin_agent_profile_dir(project_root)

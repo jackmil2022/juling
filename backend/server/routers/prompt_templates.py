@@ -33,6 +33,7 @@ class PromptTemplateListResponse(BaseModel):
 
 class PromptTemplateDetailResponse(BaseModel):
     template: TemplateMeta
+    skill: str
     source: str
     partials: list[PartialEntry]
     """按首次引用顺序；变体族展开为 ``applies_to`` 声明的全部轴值。"""
@@ -64,6 +65,7 @@ async def get_prompt_template(template_id: str, templates: Templates) -> PromptT
     source, partials = templates.read_source(template_id)
     return PromptTemplateDetailResponse(
         template=metadata,
+        skill=templates.skill_for(template_id),
         source=source,
         partials=partials,
         output_schema=_output_json_schema(metadata.output_schema),

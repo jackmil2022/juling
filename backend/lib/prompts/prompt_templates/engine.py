@@ -1,4 +1,4 @@
-"""以目录为依赖的整段提示词模版。
+"""Agent 技能资源的注册、路由和确定性渲染。
 
 换行由引用处决定：片段文件只写措辞本身，不带前导空行，也不带尾换行（引擎按 ``rstrip``
 去尾）。块与块之间的行距写在模版正文的引用处。块级引用（表达式独占一行）渲染为空或判重后无剩余
@@ -13,6 +13,7 @@
 """
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -23,6 +24,8 @@ from jinja2.exceptions import TemplateError as JinjaError
 from jinja2.runtime import Context
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from lib.agent.profile_frontmatter import parse_profile_metadata
 
 
 class TemplateError(ValueError):
@@ -47,6 +50,7 @@ TemplateStage = Literal[
     "style_analysis",
     "style",
     "agent_session",
+    "provider_adapter",
 ]
 
 
@@ -69,7 +73,7 @@ class UserActionTrigger(_Trigger):
     """用户在界面上的一次操作直接触发渲染；``name`` 是操作名，``agent_session`` 指发起或恢复 Agent 会话。"""
 
     kind: Literal["user_action"]
-    name: Literal["source_overview", "style_analysis", "style_selection", "agent_session", "draft_repair"]
+    name: Literal["source_overview", "ad_story_setting", "style_analysis", "style_selection", "agent_session", "draft_repair"]
 
 
 class GenerationTaskTrigger(_Trigger):
@@ -79,9 +83,14 @@ class GenerationTaskTrigger(_Trigger):
     name: Literal["asset", "storyboard", "video", "reference_video", "grid"]
 
 
+class ProviderAdapterTrigger(_Trigger):
+    kind: Literal["provider_adapter"]
+    name: Literal["minimax"]
+
+
 #: 模版的触发方，三类各带一个具体名，取值封闭。
 TemplateTrigger = Annotated[
-    AgentToolTrigger | UserActionTrigger | GenerationTaskTrigger,
+    AgentToolTrigger | UserActionTrigger | GenerationTaskTrigger | ProviderAdapterTrigger,
     Field(discriminator="kind"),
 ]
 
@@ -119,8 +128,18 @@ class PartialEntry(BaseModel):
     referenced_by: list[str]
 
 
+@dataclass(frozen=True, slots=True)
+class SkillPrompt:
+    skill: str
+    system_prompt: str
+    prompt: str
+
+    def preview(self) -> str:
+        return f"[Skill: {self.skill}]\n\n{self.system_prompt}\n\n[Task]\n\n{self.prompt}"
+
+
 class PromptTemplates:
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, skills_dir: Path) -> None:
         self._env = SandboxedEnvironment(
             undefined=StrictUndefined,
             trim_blocks=True,
@@ -132,22 +151,49 @@ class PromptTemplates:
         self._env.filters = {name: self._env.filters[name] for name in ("join", "indent", "trim")}
         self._env.globals = {"partial": None, "variant": None}
         self._newline_marker = f"\x00{uuid4().hex}\x00"
-        self._partials_dir = (directory / "partials").resolve()
+        self._partial_paths: dict[str, Path] = {}
         self._partials: dict[str, Template] = {}
         self._partial_sources: dict[str, tuple[str, bool]] = {}
         self._sources: dict[str, list[str]] = {}
         self._registry: dict[str, tuple[TemplateMeta, str, Template]] = {}
-        if not directory.is_dir():
-            raise TemplateError(f"模版目录不存在: {directory}")
-        for path in sorted(directory.rglob("*.md")):
+        self._owners: dict[str, str] = {}
+        self._model_rules: dict[str, str] = {}
+        libraries: list[tuple[str, Path]] = []
+        if not skills_dir.is_dir():
+            raise TemplateError(f"技能目录不存在: {skills_dir}")
+        for skill in sorted(skills_dir.iterdir()):
+            directory = skill / "references" / "prompts"
+            if not directory.is_dir():
+                continue
             try:
-                self._load(path, directory)
+                metadata = parse_profile_metadata(skill / "SKILL.md")
+            except (ValueError, OSError) as exc:
+                raise TemplateError(f"{skill}: 无法加载提示词所属技能: {exc}") from exc
+            if metadata.name != skill.name:
+                raise TemplateError(f"{skill}: 技能名称须与目录名一致")
+            libraries.append((metadata.name, directory))
+            partial_dir = directory / "partials"
+            for path in sorted(partial_dir.rglob("*.md")):
+                name = path.relative_to(partial_dir).with_suffix("").as_posix()
+                if name in self._partial_paths:
+                    raise TemplateError(f"{path}: 重复片段 {name}")
+                self._partial_paths[name] = path
+
+        recipes = sorted(
+            (path.relative_to(directory).as_posix(), skill, path, directory.parent)
+            for skill, directory in libraries
+            for path in directory.rglob("*.md")
+            if directory / "partials" not in path.parents
+        )
+        for _, skill, path, references in recipes:
+            try:
+                self._load(path, skill, references)
             except (JinjaError, ValidationError, yaml.YAMLError) as exc:
                 raise TemplateError(f"{path}: 加载失败: {exc}") from exc
+        if not self._registry:
+            raise TemplateError(f"技能目录缺少提示词资源: {skills_dir}")
 
-    def _load(self, path: Path, directory: Path) -> None:
-        if directory / "partials" in path.parents:
-            return
+    def _load(self, path: Path, skill: str, references: Path) -> None:
         raw = path.read_text(encoding="utf-8")
         if not raw.startswith("---\n") or "\n---\n" not in raw[4:]:
             raise TemplateError(f"{path}: 缺少 YAML frontmatter")
@@ -165,6 +211,34 @@ class PromptTemplates:
         if unused := metadata.slots.keys() - referenced:
             raise TemplateError(f"{metadata.id}: 未使用槽位 {sorted(unused)}")
         self._registry[metadata.id] = metadata, body, self._env.from_string(body)
+        self._owners[metadata.id] = skill
+        if metadata.category == "text" and metadata.stage not in {"episode_plan", "agent_session"} and (
+            not isinstance(metadata.invoked_by, UserActionTrigger) or metadata.invoked_by.name != "ad_story_setting"
+        ):
+            self._load_model_rules(skill, references / "model-execution.md")
+
+    def _load_model_rules(self, skill: str, path: Path) -> None:
+        if skill in self._model_rules:
+            return
+        try:
+            rules = path.read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise TemplateError(f"{path}: 缺少文本任务技能规则") from exc
+        if not rules:
+            raise TemplateError(f"{path}: 文本任务技能规则为空")
+        self._model_rules[skill] = rules
+
+    def skill_for(self, template_id: str) -> str:
+        self._get(template_id)
+        return self._owners[template_id]
+
+    def render_task(self, template_id: str, **slots: Any) -> SkillPrompt:
+        skill = self.skill_for(template_id)
+        try:
+            rules = self._model_rules[skill]
+        except KeyError:
+            raise TemplateError(f"{template_id}: 缺少文本任务技能规则") from None
+        return SkillPrompt(skill, rules, self.render(template_id, **slots))
 
     def render(self, template_id: str, **slots: Any) -> str:
         metadata, _, template = self._get(template_id)
@@ -175,6 +249,12 @@ class PromptTemplates:
         for axis, values in metadata.applies_to.items():
             if axis in slots and slots[axis] not in values:
                 raise TemplateError(f"{template_id}: {axis} 的轴值无效: {slots[axis]!r}")
+        if not self._sources[template_id]:
+            try:
+                rendered = template.render(slots)
+            except JinjaError as exc:
+                raise TemplateError(f"{template_id}: 渲染失败: {exc}") from exc
+            return _collapse_blank_lines(rendered).replace(self._newline_marker, "\n")
         depth = 0
         opening = f"\x00{uuid4().hex}\x00"
         closing = f"\x00{uuid4().hex}\x00"
@@ -199,7 +279,7 @@ class PromptTemplates:
 
         try:
             # 第一遍只投影正文数据，第二遍据此判断块级片段是否已经在正文里。
-            body = template.render({**slots, "partial": _blank, "variant": _blank})
+            body = template.render({**slots, "partial": _blank, "variant": _blank}) if metadata.idempotent else ""
             rendered = template.render({**slots, "partial": partial, "variant": variant})
         except JinjaError as exc:
             raise TemplateError(f"{template_id}: 渲染失败: {exc}") from exc
@@ -244,12 +324,10 @@ class PromptTemplates:
             raise TemplateError(f"未知模版: {template_id}") from None
 
     def _partial_path(self, name: str) -> Path:
-        path = (self._partials_dir / f"{name}.md").resolve()
-        if not path.is_relative_to(self._partials_dir):
-            raise TemplateError(f"片段路径越界: {name}")
-        if not path.is_file():
-            raise TemplateError(f"缺少片段: {name}")
-        return path
+        try:
+            return self._partial_paths[name]
+        except KeyError:
+            raise TemplateError(f"缺少片段: {name}") from None
 
     def _read_partial(self, name: str) -> str:
         """读取片段正文；文件以 frontmatter 开头时只取其中的 ``protected``。"""

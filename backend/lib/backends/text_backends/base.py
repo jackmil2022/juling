@@ -9,13 +9,16 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ValidationError
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
 
 from lib.infra.retry import NonRetryableError
 from lib.infra.text_utils import strip_json_code_fences
+
+if TYPE_CHECKING:
+    from lib.prompts.prompt_templates import SkillPrompt
 
 _logger = logging.getLogger(__name__)
 
@@ -269,6 +272,23 @@ class TextGenerationRequest:
     images: list[ImageInput] | None = None
     system_prompt: str | None = None
     max_output_tokens: int | None = None
+
+    @classmethod
+    def from_skill(
+        cls,
+        task: SkillPrompt,
+        *,
+        response_schema: dict | type | None = None,
+        images: list[ImageInput] | None = None,
+        max_output_tokens: int | None = None,
+    ) -> TextGenerationRequest:
+        return cls(
+            prompt=task.prompt,
+            response_schema=response_schema,
+            images=images,
+            system_prompt=task.system_prompt,
+            max_output_tokens=max_output_tokens,
+        )
 
 
 @dataclass

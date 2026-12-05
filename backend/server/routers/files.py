@@ -1551,8 +1551,8 @@ async def upload_style_image(project_name: str, _t: Translator, file: UploadFile
         )
         await run_sync_transaction(output_path.write_bytes, content_norm)
         result = await generator.generate(
-            TextGenerationRequest(
-                prompt=builtin_templates.render("text/style_analysis"), images=[ImageInput(path=output_path)]
+            TextGenerationRequest.from_skill(
+                builtin_templates.render_task("text/style_analysis"), images=[ImageInput(path=output_path)]
             ),
             project_name=project_name,
         )

@@ -89,7 +89,8 @@ function DetailBody({
     <div className="flex w-full flex-col gap-6">
       <header className="flex flex-col gap-1">
         <p className="text-xs break-all text-muted-foreground">
-          {categoryLabel(t, template.category)} · <span className="font-mono">{template.id}</span>
+          {categoryLabel(t, template.category)} · <span className="font-mono">{detail.skill}</span> ·{" "}
+          <span className="font-mono">{template.id}</span>
         </p>
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="text-lg font-medium">{template.title}</h2>

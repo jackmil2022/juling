@@ -25,6 +25,8 @@ description: 在剧灵中生成、重新规划或预览指定单集的结构化�
 
 主 Agent 直接调用该工具。服务端按项目配置选择规划模式、读取原文与资产、取得时长和参考容量约束、构建 Prompt、调用配置的文本模型，并校验和保存结构化结果。无需派发 `split-reference-video-units`、`split-narration-segments` 或 `normalize-drama-script`，也无需重复读取和拼接模型输入。
 
+文本任务加载[执行规则](references/model-execution.md)，并按项目选择[旁白分镜](references/prompts/text/narration_script_plan.md)、[剧情分镜](references/prompts/text/drama_script_plan.md)或[参考生视频](references/prompts/text/reference_video_script_plan.md)的配方。预览以工具返回的已渲染请求为准。
+
 - 旁白分镜：保留可听见的源文内容、场景边界与出场资产。
 - 剧情分镜：依据本集 `source_kind` 处理小说或成品剧本，保留原文锚和台词约束。
 - 参考生视频：每个单元对应一次视频生成，按真实模型档位、资产引用和发声约束拆分。

@@ -33,6 +33,7 @@ def _asset_prompt(
     prompt = builtin_templates.render(
         "asset/sheet",
         asset_type=asset_type,
+        show_style=asset_type not in {"character_derivative", "product"},
         name=name,
         description=description,
         style=normalize_style_value(style),

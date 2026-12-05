@@ -4244,8 +4244,8 @@ class ProjectManager:
         prompt = build_overview_prompt(source_content, source_kind=source_kind, target_language=target_language)
 
         result = await generator.generate(
-            TextGenerationRequest(
-                prompt=prompt,
+            TextGenerationRequest.from_skill(
+                prompt,
                 response_schema=ProjectOverview,
             ),
             project_name=project_name,

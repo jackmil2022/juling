@@ -26,6 +26,10 @@ logger = logging.getLogger(__name__)
 # 英文 / 越南语提示词几乎每个值都超 80 列，折行会把原文塞进换行再喂给供应商。取一个任何
 # 提示词都达不到的值，值内容与作者所写逐字一致。
 _PROMPT_YAML_WIDTH = 1_000_000
+_VIDEO_REFERENCE_TYPES = ("character", "scene", "prop", "product")
+_VIDEO_REFERENCE_USES = {
+    kind: {key: key == kind for key in _VIDEO_REFERENCE_TYPES} for kind in _VIDEO_REFERENCE_TYPES
+}
 
 
 def _dump_prompt_yaml(ordered: Mapping[str, Any]) -> str:
@@ -281,18 +285,14 @@ def render_storyboard_video_prompt(
     ``utterances`` 决定，角色台词和 ``Voiceover`` 都在最终提示词中按同一出口追加。
     """
 
-    uses = {
-        "character": "角色「{name}」的脸、发型与服装参考",
-        "scene": "场景「{name}」的空间布局、朝向与环境参考",
-        "prop": "道具「{name}」的形状、材质与细节参考",
-        "product": "商品「{name}」的外观、比例与正反面参考",
-    }
     slots: dict[str, list[str]] = {}
     declarations = []
     for index, (kind, name) in enumerate(references, 1):
         slot = "参考" + h3_reference_slot("image", index)
         slots.setdefault(asset_name_comparison_key(name), []).append(slot)
-        declarations.append(f"{slot}是{uses[kind].format(name=name)}。")
+        declarations.append(
+            builtin_templates.render("storyboard/video_reference_use", slot=slot, name=name, use=_VIDEO_REFERENCE_USES[kind])
+        )
 
     def bind(name: str) -> str:
         matches = slots.get(asset_name_comparison_key(name), [])
@@ -488,7 +488,8 @@ def normalize_image_prompt(text: str) -> str:
     body, exclusions = split_avoid_lines(text)
     if not exclusions:
         return body
-    return f"{body}\n\nKeep the image free of {exclusions}.".lstrip()
+    instruction = builtin_templates.render("storyboard/image_exclusions", exclusions=exclusions)
+    return "\n\n".join(part for part in (body, instruction) if part)
 
 
 def yaml_section(ordered: dict[str, Any]) -> str:

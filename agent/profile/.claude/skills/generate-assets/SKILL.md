@@ -18,4 +18,8 @@ description: 生成、补齐、重做、局部编辑或审阅资产图、分镜�
 
 操作供应商素材库或处理参考图审核拒绝时，读取[素材库规则](references/asset-generation.md#供应商素材库)。局部修改用 `edit_images`，保留原有 `description` 和 `image_prompt`。改变整体构图或修改描述、提示词后重做时，使用对应的生成工具。
 
+后端按分支应用[资产图](references/prompts/asset/sheet.md)、[分镜参考图](references/prompts/storyboard/image.md)或[宫格图](references/prompts/storyboard/grid.md)配方。核对实发提示词时使用生成工具的预览或回执。
+
+有附件时，运行时按实际上传顺序填写[参考图用途](references/prompts/storyboard/image_reference_use.md)。旧提示词中的排除项按[图像排除项兼容配方](references/prompts/storyboard/image_exclusions.md)转写。
+
 批量生成可按工作流计划派发 `generate-assets`，资产图和分镜参考图的只读审核派发 `review-images`。后端从本技能的 `agents/` 读取并注册这两个子智能体。[生成结果约定](references/generation-results.md)说明各生成工具的逐条目结果、阻断原因和后续动作。

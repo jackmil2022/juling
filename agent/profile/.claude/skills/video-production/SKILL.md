@@ -28,4 +28,6 @@ description: 编排广告、带货短片、小说转短视频等项目；用于�
 
 仅在为已选 MiniMax H3 视频、H3 Director 或 Pika H3 端点编写或重写提示词时，读取 [H3 提示词技能的视频分支](../h3-prompt-writing/SKILL.md)；需要 Veo 提示词示例时，读取 [Veo 提示词参考](references/veo_prompts.md)。引用其他技能的操作章节时先读该技能入口，再读对应正文。
 
+后端按生成模式应用[分镜视频](references/prompts/storyboard/video.md)或[参考生视频单元](references/prompts/reference_video/unit.md)配方。按实际请求的附件顺序填写编号和[分镜视频参考图用途](references/prompts/storyboard/video_reference_use.md)。
+
 源目录的 `workflow.ad.md`、`workflow.drama.md`、`workflow.narration.md` 按 `content_mode` 同步为项目内的 `references/workflow.md`。

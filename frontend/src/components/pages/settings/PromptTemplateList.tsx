@@ -45,6 +45,7 @@ const TRIGGER_NAME_KEYS: Record<PromptTemplateTrigger["kind"], (name: string) =>
   agent_tool: (name) => `tool_name_${name}`,
   user_action: (name) => `prompt_templates_trigger_${name}`,
   generation_task: (name) => (name === "asset" ? "prompt_templates_category_asset" : `task_type_${name}`),
+  provider_adapter: (name) => `prompt_templates_provider_${name}`,
 };
 
 type Translate = (key: string, options: { defaultValue: string }) => string;

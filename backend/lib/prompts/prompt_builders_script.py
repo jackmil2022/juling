@@ -12,6 +12,7 @@
 from lib.infra.text_metrics import reading_unit_noun
 from lib.project.asset_types import ALIASES_FIELD
 from lib.prompts.prompt_rules.asset_appearance import asset_reference_names, iter_asset_appearances
+from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.speech.speech_rate import speech_rate_units_per_second
 
@@ -23,20 +24,18 @@ def format_duration_constraint(supported_durations: list[int], default_duration:
 
     sorted_d = sorted(set(supported_durations))
     is_continuous = len(sorted_d) >= 5 and all(sorted_d[i] == sorted_d[i - 1] + 1 for i in range(1, len(sorted_d)))
-    if is_continuous:
-        body = f"{sorted_d[0]} 到 {sorted_d[-1]} 秒间整数任选"
-    else:
-        durations_str = ", ".join(str(d) for d in sorted_d)
-        body = f"从 [{durations_str}] 秒中选择"
-
-    if default_duration is not None:
-        if default_duration not in sorted_d:
-            raise ValueError(
-                f"default_duration={default_duration} 不在 supported_durations={sorted_d} 内，"
-                "调用方必须保证默认值合法（否则 prompt 会自相矛盾）"
-            )
-        return f"时长：{body}，默认 {default_duration} 秒"
-    return f"时长：{body}，按内容节奏自行决定"
+    if default_duration is not None and default_duration not in sorted_d:
+        raise ValueError(
+            f"default_duration={default_duration} 不在 supported_durations={sorted_d} 内，"
+            "调用方必须保证默认值合法（否则 prompt 会自相矛盾）"
+        )
+    return builtin_templates.render(
+        "text/shot_duration",
+        minimum=sorted_d[0] if is_continuous else None,
+        maximum=sorted_d[-1] if is_continuous else None,
+        durations=None if is_continuous else ", ".join(str(d) for d in sorted_d),
+        default_duration=str(default_duration) if default_duration is not None else None,
+    )
 
 
 def format_aspect_ratio_desc(aspect_ratio: str) -> str:
@@ -133,14 +132,14 @@ def build_narration_prompt(
     aspect_ratio: str = "9:16",
     target_language: str = "中文",
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """构建旁白/解说模式 prompt_authoring（视觉层）prompt。
 
     script_plan 已定的 novel_text / 时长 / segment_break / 出场角色 / 场景 / 道具按 segment_id
     透传，prompt_authoring 只产 image_prompt 与 video_prompt。``<segments>`` 块为只读上下文，
     LLM 不重出这些字段——novel_text 由此不再经 prompt_authoring 的 LLM 扩写漂移。
     """
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/narration_prompt_authoring",
         project_overview=overview_slot(project_overview),
         style=style,
@@ -254,7 +253,7 @@ def build_drama_prompt(
     scenes: dict | None = None,
     props: dict | None = None,
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """构建剧情演绎 prompt_authoring（视觉层）prompt。
 
     内容抽取前移到 script_plan（见 ADR 0041）：分镜边界、出场资产、逐字口播 utterances、原文锚
@@ -266,7 +265,7 @@ def build_drama_prompt(
     ``characters`` / ``scenes`` / ``props`` 注入出场资产的外观描述（project.json 各 bucket），
     供视觉字段写服装 / 材质 / 陈设细节时取材；三者都为 None 时不渲染资产块。
     """
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/drama_prompt_authoring",
         project_overview=overview_slot(project_overview),
         style=style,
@@ -303,7 +302,7 @@ def build_normalize_prompt(
     episode_outline: dict | None = None,
     next_episode_outline: dict | None = None,
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """脚本规划的规范化 prompt：源文 → 结构化分镜内容（utterances + source_text + 视觉改编描述）。
 
     由 ``generate_script_plan`` 的剧情变体消费，措辞在内置模版 ``text/drama_script_plan``。输出受
@@ -324,7 +323,7 @@ def build_normalize_prompt(
 
     # source_language 来自 project.json，可能是非字符串脏数据，下游 .strip() 会崩。
     source_language = source_language if isinstance(source_language, str) else None
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/drama_script_plan",
         source_kind="screenplay" if source_kind == "screenplay" else "novel",
         target_language=target_language,
@@ -361,7 +360,7 @@ def build_narration_split_prompt(
     target_language: str = "中文",
     episode_target_duration: int | None = None,
     instructions: str | None = None,
-) -> str:
+) -> SkillPrompt:
     """脚本规划的旁白/解说分镜拆分 prompt：源文 → 结构化分镜表（逐字 novel_text + 时长 + 资产登记）。
 
     由 ``generate_script_plan`` 的旁白变体消费。输出受 response_schema（``NarrationScriptPlanDraft``）
@@ -383,7 +382,7 @@ def build_narration_split_prompt(
     if default_duration is not None and int(default_duration) not in normalized_durations:
         default_duration = None
 
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/narration_script_plan",
         project_overview=overview_slot(project_overview),
         assets=project_asset_appearances(characters, scenes, props),
@@ -401,14 +400,14 @@ def build_narration_split_prompt(
     )
 
 
-def build_overview_prompt(source_content: str, source_kind: str = "novel", target_language: str = "中文") -> str:
+def build_overview_prompt(source_content: str, source_kind: str = "novel", target_language: str = "中文") -> SkillPrompt:
     """构建项目概述（overview）生成 prompt，措辞在内置模版 ``text/source_overview``。
 
     ``source_kind`` 非 ``"screenplay"`` 的取值（含缺省与非法值）一律按 ``"novel"`` 渲染。overview 产出的
     字段会注入后续所有生成 prompt，输出语言须与其余 builder 同口径（target_language 由调用方按
     project.json 的 source_language 解析）。
     """
-    return builtin_templates.render(
+    return builtin_templates.render_task(
         "text/source_overview",
         source_kind="screenplay" if source_kind == "screenplay" else "novel",
         target_language=target_language,

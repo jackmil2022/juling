@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Literal, Optional
 from uuid import uuid4
 
 from lib.agent.agent_memory_paths import project_memory_dir
+from lib.agent.agent_profile import agent_profile_dir
 from lib.agent.credential_tiers import AgentPricing
 from lib.db.base import DEFAULT_USER_ID
 from lib.i18n import DEFAULT_LOCALE
@@ -674,14 +675,7 @@ class SessionManager:
         self._connect_locks: dict[str, asyncio.Lock] = {}
         # 实例不变量缓存：避免每次构建 access policy 都重做 path resolve。
         self._project_root_resolved = self.project_root.resolve()
-        # Agent profile 实际位置：``JULING_PROFILE_DIR`` env 覆盖 >
-        # ``self.project_root / "agent" / "profile"``（test-friendly：
-        # 不读 ``lib.infra.env_init.PROJECT_ROOT`` 全局）。
-        profile_override = os.getenv("JULING_PROFILE_DIR", "").strip()
-        if profile_override:
-            self._agent_profile_root = Path(profile_override).expanduser().resolve(strict=False)
-        else:
-            self._agent_profile_root = (self._project_root_resolved / "agent" / "profile").resolve(strict=False)
+        self._agent_profile_root = agent_profile_dir(self._project_root_resolved).resolve(strict=False)
         # 访问规则真相源：env 解析（profile 目录）在此完成，policy 只消费
         # resolve 后的进程级根路径（零 I/O 纯构造）。
         self.access_policy = AgentAccessPolicy(
