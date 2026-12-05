@@ -458,6 +458,27 @@ def resolve_schema(schema: dict | type[BaseModel]) -> dict:
     return result
 
 
+def resolve_strict_openai_schema(schema: dict | type[BaseModel]) -> dict:
+    """Adapt response schemas to OpenAI's strict object and required-property rules."""
+
+    def strict(node: dict) -> dict:
+        result = dict(node)
+        result.pop("default", None)
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            result["properties"] = {name: strict(value) for name, value in properties.items()}
+            result["additionalProperties"] = False
+            result["required"] = list(properties)
+        if isinstance(items := node.get("items"), dict):
+            result["items"] = strict(items)
+        for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+            if isinstance(children := node.get(key), list):
+                result[key] = [strict(child) for child in children]
+        return result
+
+    return strict(resolve_schema(schema))
+
+
 def is_valid_json(text: str) -> bool:
     """判断字符串是否为合法 JSON。
 

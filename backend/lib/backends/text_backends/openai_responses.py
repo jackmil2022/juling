@@ -22,7 +22,7 @@ from lib.backends.text_backends.base import (
     check_truncation,
     merge_billed_usage,
     prompt_json_fallback,
-    resolve_schema,
+    resolve_strict_openai_schema,
     structured_fallback_reason,
     truncate_for_log,
 )
@@ -72,6 +72,9 @@ class OpenAIResponsesTextBackend:
     @property
     def capabilities(self) -> set[TextCapability]:
         return self._capabilities
+
+    async def aclose(self) -> None:
+        await self._client.close()
 
     async def generate(self, request: TextGenerationRequest) -> TextGenerationResult:
         """生成文本回复。
@@ -134,7 +137,7 @@ class OpenAIResponsesTextBackend:
                 "format": {
                     "type": "json_schema",
                     "name": "response",
-                    "schema": resolve_schema(request.response_schema),
+                    "schema": resolve_strict_openai_schema(request.response_schema),
                 }
             }
 

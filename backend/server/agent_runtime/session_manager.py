@@ -354,6 +354,7 @@ class ManagedSession:
     now_messages_in_flight: set[str] = field(default_factory=set)
     # 发送路径的串行锁：等待者按到达顺序获锁，消息进入 CLI 的顺序与排队顺序一致。
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    turn_finished: asyncio.Event = field(default_factory=asyncio.Event)
     # 事件日志写入点管道（UI 时间线唯一读源的 live 写侧）。
     entry_pipeline: SessionEntryPipeline | None = None
     # 新会话首条用户消息：sdk_session_id 就绪后由 inbox 任务写入日志（seq 0），
@@ -1222,6 +1223,8 @@ class SessionManager:
             except Exception:
                 logger.debug("_mark_session_terminal cleanup failed", exc_info=True)
             raise
+        finally:
+            managed.turn_finished.set()
 
     async def get_or_connect(
         self,
@@ -1230,6 +1233,7 @@ class SessionManager:
         meta: SessionMeta | None = None,
         locale: str = DEFAULT_LOCALE,
         resumable: bool = True,
+        replace_idle: ManagedSession | None = None,
     ) -> ManagedSession:
         """Get existing managed session or spin up an actor for resumed session.
 
@@ -1244,7 +1248,14 @@ class SessionManager:
         身份开一个全新会话。首轮跑完 transcript 即存在，之后照常按 resume 复活。
         """
         cached = self.sessions.get(session_id)
-        if cached is not None and session_id not in self._disconnecting and not cached.actor_exited:
+        connecting = self._connect_locks.get(session_id)
+        if (
+            cached is not None
+            and cached is not replace_idle
+            and session_id not in self._disconnecting
+            and not cached.actor_exited
+            and (connecting is None or not connecting.locked())
+        ):
             return cached
 
         while True:
@@ -1254,47 +1265,59 @@ class SessionManager:
                 if self._connect_locks.get(session_id) is not lock:
                     # 等锁期间驱逐摘掉了这把锁：改到当前的锁上排队，不与新锁的持有者并发连接
                     continue
-                cached, detached = await self._retire_exited_session(session_id)
+                cached, retired = await self._retire_session(session_id, replace_idle)
                 if cached is not None:
                     return cached
                 try:
                     managed = await self._connect_resumed_session(
-                        session_id, meta=meta, locale=locale, resumable=resumable
+                        session_id, meta=meta if retired is None else None, locale=locale, resumable=resumable
                     )
                 except BaseException:
-                    channel = self._channels.get(session_id)
-                    if detached is not None and channel is not None:
-                        # 旧会话已驱逐、新连接没建起来：同驱逐一样丢弃排队消息，仍在的订阅者随之移出托盘
-                        for queued in detached.messages:
-                            channel.broadcast({"type": "queued_message", "op": "remove", "id": queued.id})
+                    if retired is not None:
+                        # 新连接未建立时保留旧托盘，用户可再次重试或删除未发送消息。
+                        self._restore_retired_session(retired)
                     raise
-                if detached is not None:
-                    managed.adopt_queued_messages(detached)
+                if retired is not None:
+                    managed.adopt_queued_messages(retired.detach_queued_messages())
+                    if retired.turn_usage_recorded:
+                        managed.usage_meter.inherit_baseline(retired.usage_meter)
                 return managed
 
-    async def _retire_exited_session(self, session_id: str) -> tuple[ManagedSession | None, _DetachedQueue | None]:
-        """连接锁内调用：返回仍可用的常驻会话，或在没有可用会话时返回需要转入新连接的排队消息。
-
-        正在驱逐的会话等驱逐完成，此后按冷会话重建。actor 已退出（CLI 退出、会话尚未被清理）的会话
-        先等 inbox 处理完退出通知，再取走排队消息（不广播，「未发送」消息留在托盘、不自动重发）并驱逐它。
-        """
-        detached: _DetachedQueue | None = None
+    async def _retire_session(
+        self, session_id: str, replace_idle: ManagedSession | None
+    ) -> tuple[ManagedSession | None, ManagedSession | None]:
+        """连接锁内退役已退出的 CLI，或因模型配置变化需要重建的空闲 CLI。"""
         while (cached := self.sessions.get(session_id)) is not None:
             eviction = self._disconnecting.get(session_id)
             if eviction is not None:
                 await eviction.wait()
                 continue
             if not cached.actor_exited:
-                return cached, None
-            if cached._process_task is not None and not cached._process_task.done():
+                if cached is not replace_idle:
+                    return cached, None
+                async with cached.send_lock:
+                    if self.sessions.get(session_id) is not cached or session_id in self._disconnecting:
+                        continue
+                    if cached.status == "running":
+                        return cached, None
+                # 排空 inbox 需要释放发送锁；_evict_one 在首次等待前登记关闭状态。
+            elif cached._process_task is not None and not cached._process_task.done():
                 # 退出通知把排队消息转为「未发送」、把会话落为终态，取走排队消息要排在它之后
                 await asyncio.wait({cached._process_task})
                 continue
-            # inbox 先于 actor 停止时没处理退出通知，CLI 同样已不在
-            cached.mark_queued_messages_unsent()
-            detached = cached.detach_queued_messages()
-            await self._evict_one(cached)
-        return None, detached
+            try:
+                await self._evict_one(cached, preserve_queue=True)
+            except asyncio.CancelledError:
+                await cached.actor.cancel_and_wait()
+                cached.mark_queued_messages_unsent()
+                self._restore_retired_session(cached)
+                raise
+            return None, cached
+        return None, None
+
+    def _restore_retired_session(self, managed: ManagedSession) -> None:
+        managed.channel = self._session_channel(managed.session_id)
+        self.sessions[managed.session_id] = managed
 
     async def _connect_resumed_session(
         self, session_id: str, *, meta: SessionMeta | None, locale: str, resumable: bool
@@ -1361,6 +1384,11 @@ class SessionManager:
 
         try:
             await actor.start()
+        except asyncio.CancelledError:
+            await actor.cancel_and_wait()
+            self.sessions.pop(session_id, None)
+            self._release_channel(session_id)
+            raise
         except Exception as exc:
             sdk_stderr = startup_stderr.render()
             startup_error = _make_agent_startup_error(
@@ -1416,11 +1444,7 @@ class SessionManager:
             if accepted is not None:
                 return accepted
 
-        managed = await self.get_or_connect(session_id, meta=meta, locale=locale, resumable=resumable)
-        managed.last_activity = time.monotonic()
-
-        # 查重、登记、投递与失败回滚共用一个临界区；重试只认领已完成投递的消息。
-        async with managed.send_lock:
+        async with self._current_chat_session(session_id, meta, locale, resumable) as managed:
             if client_key is not None:
                 accepted = await self._find_sent_message(managed, session_id, client_key)
                 if accepted is not None:
@@ -1437,6 +1461,47 @@ class SessionManager:
             # 投递失败即受理失败：撤下排队消息并释放幂等键，同键重试会重新送入
             await self._deliver_queued_message(managed, queued, on_failure=managed.discard_queued_message)
             return {"queued_message": queued.to_payload()}
+
+    @contextlib.asynccontextmanager
+    async def _current_chat_session(
+        self, session_id: str, meta: SessionMeta | None, locale: str, resumable: bool
+    ) -> AsyncIterator[ManagedSession]:
+        from lib.config.shared_text import SharedTextUnavailable, get_shared_text_ref, resolve_shared_text
+        from lib.infra.api_errors import ConflictError, UnprocessableError
+
+        replace_idle = None
+        while True:
+            try:
+                managed = await self.get_or_connect(
+                    session_id, meta=meta, locale=locale, resumable=resumable, replace_idle=replace_idle
+                )
+                replace_idle = None
+                # 配置校验与投递共用发送锁，防止切换时再把消息送进旧连接。
+                async with managed.send_lock:
+                    if (
+                        self.sessions.get(session_id) is not managed
+                        or session_id in self._disconnecting
+                        or managed.actor_exited
+                    ):
+                        continue
+                    managed.last_activity = time.monotonic()
+                    async with async_session_factory() as session:
+                        ref = await get_shared_text_ref(session)
+                        fingerprint = (await resolve_shared_text(session, ref)).fingerprint if ref else None
+                    if fingerprint == managed.agent_pricing.shared_fingerprint:
+                        yield managed
+                        return
+                    if managed.status != "running":
+                        replace_idle = managed
+                        continue
+                    managed.turn_finished.clear()
+            except SharedTextUnavailable:
+                raise UnprocessableError("shared_text_unavailable") from None
+
+            try:
+                await asyncio.wait_for(managed.turn_finished.wait(), timeout=20)
+            except TimeoutError:
+                raise ConflictError("shared_text_chat_busy") from None
 
     async def _deliver_queued_message(
         self,
@@ -1688,7 +1753,7 @@ class SessionManager:
 
         # 与发送共用发送锁：之后的撤回排在这次送入之后
         async with managed.send_lock:
-            if queued not in managed.queued_messages:
+            if queued not in managed.queued_messages or managed.session_id in self._disconnecting:
                 return
             # 确定送入才登记：等锁期间它可能已离开排队，登记残留会让之后的 aborted_* 轮次都被当成插队打断
             if priority == "now":
@@ -1717,17 +1782,11 @@ class SessionManager:
             raise QueuedMessageNotFoundError(f"queued message {message_id} not found in session {session_id}")
         if queued.state != "unsent":
             return queued
-        if managed.actor_exited:
-            # 复活会话，未发送的消息随之转入新连接（见 get_or_connect）
-            managed = await self.get_or_connect(session_id, meta=meta, locale=locale)
-            if managed.find_queued_message(message_id=message_id) is not queued or queued.state != "unsent":
-                raise QueuedMessageNotFoundError(f"queued message {message_id} not found in session {session_id}")
-
         def _back_to_unsent(failed: QueuedMessage) -> None:
             failed.state = "unsent"
             managed.channel.broadcast({"type": "queued_message", "op": "upsert", "message": failed.to_payload()})
 
-        async with managed.send_lock:
+        async with self._current_chat_session(session_id, meta, locale, resumable=True) as managed:
             if queued not in managed.queued_messages:
                 raise QueuedMessageNotFoundError(f"queued message {message_id} not found in session {session_id}")
             if queued.state != "unsent":
@@ -1909,6 +1968,7 @@ class SessionManager:
             }
         )
         self._schedule_cleanup(managed.session_id)
+        managed.turn_finished.set()
 
     async def _record_assistant_usage(
         self,
@@ -1937,7 +1997,9 @@ class SessionManager:
             session_id=managed.session_id,
             prompt=managed.last_user_prompt,
             user_id=getattr(self, "_user_id", DEFAULT_USER_ID),
-            provider=agent_provider_id(credential_id) if credential_id is not None else PROVIDER_ANTHROPIC,
+            provider=pricing.shared_provider or (
+                agent_provider_id(credential_id) if credential_id is not None else PROVIDER_ANTHROPIC
+            ),
             pricing=pricing,
             status=status,
             calls=[_agent_model_call(usage) for usage in usages],
@@ -2007,7 +2069,7 @@ class SessionManager:
         managed.cancel_pending_questions(reason)
         await self._evict_one(managed)
 
-    async def _evict_one(self, managed: ManagedSession) -> None:
+    async def _evict_one(self, managed: ManagedSession, *, preserve_queue: bool = False) -> None:
         """Gracefully disconnect an actor, cancel as fallback, and remove from registry."""
         session_id = managed.session_id
         if session_id in self._disconnecting:
@@ -2021,10 +2083,11 @@ class SessionManager:
                     await managed._cleanup_task
 
             try:
-                await asyncio.wait_for(
-                    managed.send_disconnect(),
-                    timeout=self._session_actor_shutdown_timeout,
-                )
+                if not managed.actor_exited:
+                    await asyncio.wait_for(
+                        managed.send_disconnect(),
+                        timeout=self._session_actor_shutdown_timeout,
+                    )
             except TimeoutError:
                 logger.warning(
                     "actor disconnect 超时，走 cancel 兜底 session_id=%s",
@@ -2056,7 +2119,10 @@ class SessionManager:
             # send_message 已把 DB 写成 running；缺少此步，get_or_connect 复活后
             # 会话沿用 running，等不到 CLI 的 idle。
             # CLI 已断开，排队消息不会再被处理；通道跨驱逐存活，移出要广播给仍在的订阅者
-            managed.drop_queued_messages()
+            if preserve_queue:
+                managed.mark_queued_messages_unsent()
+            else:
+                managed.drop_queued_messages()
             if managed.resolved_sdk_id is not None:
                 if managed.status == "running":
                     managed.status = managed.turn_outcome or "interrupted"
@@ -2065,6 +2131,7 @@ class SessionManager:
                         await self.meta_store.update_status(managed.resolved_sdk_id, managed.status)
         finally:
             self.sessions.pop(session_id, None)
+            managed.turn_finished.set()
             self._release_channel(session_id)
             # 连接锁被持有时不摘：持有者正在等这次驱逐完成后重建连接，摘掉会让后来者另起一把锁并发连接
             lock = self._connect_locks.get(session_id)

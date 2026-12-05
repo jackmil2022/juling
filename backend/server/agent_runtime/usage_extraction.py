@@ -134,6 +134,11 @@ class TurnUsageMeter:
         self._settled: set[str] = set()
         self._model_keys: dict[str, object] = {}
 
+    def inherit_baseline(self, previous: TurnUsageMeter) -> None:
+        """Continue cumulative accounting after replacing a resident CLI for the same transcript."""
+        if self._baseline is None and previous._baseline is not None:
+            self._baseline = previous._baseline.copy()
+
     def observe(self, msg: Mapping[str, Any]) -> None:
         """读入一条消息：assistant 消息记下它所属请求的用量，会话重置时差分基线清零。"""
         msg_type = msg.get("type")

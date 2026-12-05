@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from lib import PROJECT_ROOT
-from lib.infra.api_errors import BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError
+from lib.infra.api_errors import ApiError, BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError
 from server.agent_runtime.failure_observation import build_startup_failure_observation
 from server.agent_runtime.models import SessionMeta, WithdrawalIntent
 from server.agent_runtime.service import (
@@ -167,6 +167,8 @@ async def send_message(
             locale=get_locale(request),
             client_key=req.client_key,
         )
+    except ApiError:
+        raise
     except SessionSupersededError as exc:
         raise ConflictError("session_already_superseded") from exc
     except UnrecordedMessageError as exc:
@@ -220,6 +222,8 @@ async def rewrite_message(
             locale=get_locale(request),
             client_key=req.client_key,
         )
+    except ApiError:
+        raise
     except RewriteAnchorError as exc:
         raise BadRequestError("rewrite_anchor_invalid") from exc
     except PendingQuestionError as exc:
@@ -413,6 +417,8 @@ async def _act_on_queued_message(
     """
     try:
         return await action(get_assistant_service())
+    except ApiError:
+        raise
     except QueuedMessageNotFoundError as exc:
         raise NotFoundError("queued_message_not_found") from exc
     except QueuedMessageWithdrawalPendingError as exc:

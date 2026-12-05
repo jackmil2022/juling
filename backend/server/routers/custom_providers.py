@@ -69,7 +69,8 @@ from lib.db.base import dt_to_iso
 from lib.db.models.custom_provider import CustomProviderModel
 from lib.db.repositories.custom_endpoint_repo import CustomEndpointRepository
 from lib.db.repositories.custom_provider_repo import CustomProviderRepository
-from lib.infra.api_errors import BadRequestError
+from lib.config.shared_text import REQUEST_SUFFIXES, get_shared_text_ref, standard_base_url
+from lib.infra.api_errors import BadRequestError, ConflictError
 from lib.infra.async_thread import run_sync_transaction
 from server.i18n import Translator
 
@@ -579,6 +580,28 @@ def _provider_to_response(
     )
 
 
+async def _shared_model_id(session: AsyncSession, provider_id: int) -> str:
+    ref = await get_shared_text_ref(session)
+    provider, _, model = ref.partition("/")
+    return model if provider == make_provider_id(provider_id) else ""
+
+
+def _protect_shared_model(active: str, model: ModelInput | None) -> None:
+    if active and (
+        model is None or model.model_id != active or not model.is_enabled
+        or model.endpoint not in REQUEST_SUFFIXES or model.path_overrides
+    ):
+        raise ConflictError("shared_text_in_use")
+
+
+def _protect_shared_address(active: str, changes: Mapping[str, Any]) -> None:
+    if active and (
+        ("base_url" in changes and not standard_base_url(changes["base_url"]))
+        or ("api_key" in changes and not changes["api_key"].strip())
+    ):
+        raise ConflictError("shared_text_in_use")
+
+
 async def _clear_global_provider_refs(
     session: AsyncSession, provider_id: int, model_ids: set[str] | None = None
 ) -> None:
@@ -1086,6 +1109,9 @@ async def update_custom_model(
 
     specs = await _resolve_model_endpoint_specs(session, [target], _t)
     target = _drop_rebound_path_overrides(target, row)
+    active = await _shared_model_id(session, provider_id)
+    if active == model_id:
+        _protect_shared_model(active, target)
     _check_protocol_constraints([target], provider.discovery_format, specs, _t)
     _check_model_capability_overrides([target], _t, specs)
     _check_model_path_overrides([target], specs, _t)
@@ -1128,6 +1154,8 @@ async def remove_custom_model(session: AsyncSession, provider_id: int, model_id:
     row = await repo.get_model_by_ids(provider_id, model_id)
     if row is None:
         raise HTTPException(status_code=404, detail=_t("provider_model_not_found", model=model_id))
+    if await _shared_model_id(session, provider_id) == model_id:
+        raise ConflictError("shared_text_in_use")
     await repo.delete_model(row.id)
     await _clear_global_provider_refs(session, provider_id, {model_id})
 
@@ -1434,6 +1462,7 @@ async def update_provider(
     if not kwargs:
         raise HTTPException(status_code=400, detail=_t("at_least_one_field_required"))
 
+    _protect_shared_address(await _shared_model_id(session, provider_id), kwargs)
     provider = await repo.update_provider(provider_id, **kwargs)
     if provider is None:
         raise HTTPException(status_code=404, detail=_t("provider_not_found"))
@@ -1496,6 +1525,10 @@ async def full_update_provider(
     }
     if body.api_key is not None:
         kwargs["api_key"] = body.api_key
+    active = await _shared_model_id(session, provider_id)
+    _protect_shared_address(active, kwargs)
+    if active and models is not None:
+        _protect_shared_model(active, next((model for model in models if model.model_id == active), None))
     provider = await repo.update_provider(provider_id, **kwargs)
     if provider is None:
         raise HTTPException(status_code=404, detail=_t("provider_not_found"))
@@ -1528,6 +1561,8 @@ async def delete_provider(
     if provider is None:
         raise HTTPException(status_code=404, detail=_t("provider_not_found"))
     prefix = f"{make_provider_id(provider_id)}/"
+    if await _shared_model_id(session, provider_id):
+        raise ConflictError("shared_text_in_use")
     await repo.delete_provider(provider_id)
     await _clear_global_provider_refs(session, provider_id)
     await session.commit()

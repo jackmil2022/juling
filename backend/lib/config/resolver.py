@@ -36,6 +36,7 @@ from lib.config.service import (
     DEFAULT_REFERENCE_TOTAL_MAX_BYTES,
     ConfigService,
 )
+from lib.config.shared_text import SharedTextBackend, get_shared_text_ref, resolve_shared_text
 from lib.custom_provider import is_custom_provider, make_provider_id, parse_provider_id
 from lib.db.repositories.credential_repository import CredentialRepository
 from lib.db.repositories.custom_provider_repo import CustomProviderRepository
@@ -1931,8 +1932,22 @@ class ConfigResolver:
         优先级（项目优先）：项目档位 > 项目默认模型 > 全局档位 > 全局默认模型 > 自动推断。
         任务需要 vision 时校验解析结果的能力，不满足直接报错、不静默换模型（docs/adr/0051）。
         """
+        selection = await self.text_backend_selection(task_type, project_name)
+        if isinstance(selection, SharedTextBackend):
+            return selection.provider_id, selection.model
+        return selection
+
+    async def text_backend_selection(
+        self, task_type: TextTaskType, project_name: str | None = None
+    ) -> tuple[str, str] | SharedTextBackend:
         async with self._open_session() as (session, svc):
-            return await self._resolve_text_backend(svc, session, task_type, project_name)
+            ref = await get_shared_text_ref(session)
+            if not ref:
+                return await self._resolve_text_backend(svc, session, task_type, project_name)
+            shared = await resolve_shared_text(session, ref)
+            if task_type in VISION_REQUIRED_TASKS:
+                await self._ensure_text_model_vision_capable(session, task_type, shared.provider_id, shared.model)
+            return shared
 
     async def _resolve_text_backend(
         self,

@@ -51,6 +51,9 @@ dependencies = [
     "anthropic>=0.125.0,<1",
     "tos>=2.9.3",
     "litellm==1.110.2",
+    # LiteLLM's Responses stream finalizer imports these proxy extras even in SDK mode.
+    "orjson>=3.13.0,<4",
+    "soundfile>=0.14.0,<1",
 ]
 
 [tool.uv.workspace]

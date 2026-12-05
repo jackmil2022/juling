@@ -67,6 +67,7 @@ from lib.db import get_async_session
 from lib.db.models.custom_provider import CustomProviderModel
 from lib.db.repositories.builtin_provider_model_repo import BuiltinProviderModelRepository
 from lib.db.repositories.credential_repository import CredentialRepository
+from lib.infra.api_errors import ConflictError
 from lib.db.repositories.custom_endpoint_repo import CustomEndpointRepository
 from lib.db.repositories.custom_provider_repo import CustomProviderRepository
 from server.i18n import Translator
@@ -74,6 +75,7 @@ from server.routers.catalog import NewEntryBody, build_new_entry
 from server.routers.custom_providers import (
     CUSTOM_MODEL_SETTING_FIELDS,
     EndpointRequestDescriptor,
+    _shared_model_id,
     add_custom_model,
     cleanup_project_model_refs,
     custom_model_settings,
@@ -549,6 +551,8 @@ async def set_provider_model_enabled(
         row = await repo.get_model_by_ids(db_id, body.model_id)
         if row is None:
             raise HTTPException(status_code=404, detail=_t("provider_model_not_found", model=body.model_id))
+        if not body.enabled and await _shared_model_id(session, db_id) == body.model_id:
+            raise ConflictError("shared_text_in_use")
         row.is_enabled = body.enabled
         if not body.enabled:
             row.is_default = False

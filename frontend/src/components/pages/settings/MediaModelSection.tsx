@@ -59,6 +59,7 @@ const MEDIA_MODEL_KEYS = [
   "default_image_backend_t2i",
   "default_image_backend_i2i",
   "default_text_backend",
+  "shared_text_backend",
   "text_backend_simple",
   "text_backend_complex",
   "default_audio_backend",
@@ -69,6 +70,7 @@ const MEDIA_MODEL_KEYS = [
 ] as const satisfies readonly (keyof SystemConfigPatch & keyof SystemConfigSettings)[];
 
 type MediaModelFields = Pick<SystemConfigPatch, (typeof MEDIA_MODEL_KEYS)[number]>;
+const IMPORT_AGENT_MODEL = "@agent/import";
 
 /** 推荐变化「切换」写入的全局默认模型字段，与服务端 `GLOBAL_DEFAULT_KEYS` 一致。 */
 const RECOMMENDATION_DEFAULT_KEYS = {
@@ -203,7 +205,12 @@ export function MediaModelSection() {
   const source = useMemo(() => fieldsFrom(settings), [settings]);
   const saveFields = useCallback(
     async (fields: MediaModelFields, saved: MediaModelFields) => {
-      const res = await API.updateSystemConfig(changedFields(fields, saved));
+      const patch = changedFields(fields, saved);
+      if (patch.shared_text_backend === IMPORT_AGENT_MODEL) {
+        delete patch.shared_text_backend;
+        patch.import_agent_text_backend = true;
+      }
+      const res = await API.updateSystemConfig(patch);
       // 全局默认视频后端参与项目能力的三级解析（项目 > 系统设置 > 系统默认）。项目未指定
       // 后端时改这里会换掉生效模型，而项目字段一个都没变、在用的能力查询不会因 props 重取。
       useCapabilitiesStore.getState().invalidate();
@@ -511,7 +518,26 @@ export function MediaModelSection() {
       </ChannelCard>
 
       <ChannelCard title={t("default_models_channel_text")} description={t("text_models_desc")}>
-        {textBackends.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h4 className="text-sm font-medium">{t("shared_text_model")}</h4>
+          <ProviderModelSelect
+            value={fields.shared_text_backend ?? ""}
+            options={settings.shared_text_agent_candidate
+              ? [IMPORT_AGENT_MODEL, ...(options.shared_text_backends ?? [])]
+              : options.shared_text_backends ?? []}
+            providerNames={{ ...allProviderNames, "@agent": t("shared_text_import") }}
+            modelNames={{ ...allModelNames, [IMPORT_AGENT_MODEL]: settings.shared_text_agent_candidate ?? "" }}
+            onChange={(value) => setFields((prev) => ({ ...prev, shared_text_backend: value || null }))}
+            allowDefault
+            defaultLabel={t("shared_text_separate")}
+            aria-label={t("shared_text_model")}
+          />
+          <p className="text-sm text-muted-foreground">{t("shared_text_hint")}</p>
+          {settings.shared_text_backend && !(options.shared_text_backends ?? []).includes(settings.shared_text_backend) && (
+            <p role="alert" className="text-sm text-destructive">{t("shared_text_invalid")}</p>
+          )}
+        </div>
+        {fields.shared_text_backend ? null : textBackends.length > 0 ? (
           <TextTierFields
             value={textTierValue}
             onChange={(next) =>
@@ -538,7 +564,7 @@ export function MediaModelSection() {
         ) : (
           <NoProviders message={t("no_text_providers_hint")} />
         )}
-        {recommendationNotice("text")}
+        {!fields.shared_text_backend && recommendationNotice("text")}
       </ChannelCard>
 
       {/* 旁白配音：模型、音色与语速只是新建 TTS 配音项目的预填值，说明放在通道开头。 */}

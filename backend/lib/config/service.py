@@ -100,6 +100,29 @@ async def build_anthropic_env(session: AsyncSession) -> AnthropicEnv:
     cred = await AgentCredentialRepository(session).get_active()
     settings = await SystemSettingRepository(session).get_all()
 
+    from lib.config.shared_text import SETTING, resolve_shared_text
+
+    if ref := settings.get(SETTING):
+        from server.agent_runtime.openai_bridge import register
+
+        shared = await resolve_shared_text(session, ref)
+        base_url, token = register(shared.request_url, shared.api_key, model=shared.model)
+        bindings = ((shared.model, shared.entry_binding),) if shared.entry_binding else ()
+        return AnthropicEnv(
+            env={
+                "ANTHROPIC_BASE_URL": base_url,
+                "ANTHROPIC_AUTH_TOKEN": "",
+                "ANTHROPIC_API_KEY": token,
+                **{key: shared.model for key in _TIER_ENV_KEYS.values()},
+            },
+            pricing=AgentPricing(
+                multiplier=shared.multiplier,
+                tier_bindings=bindings,
+                shared_provider=shared.provider_id,
+                shared_fingerprint=shared.fingerprint,
+            ),
+        )
+
     if cred is not None:
         models = tier_models(cred, settings)
         base_url, api_key = cred.base_url or "", cred.api_key or ""

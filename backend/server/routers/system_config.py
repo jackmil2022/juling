@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +44,8 @@ from lib.config.registry import PROVIDER_REGISTRY
 from lib.config.repository import mask_secret
 from lib.config.resolver import ConfigResolver
 from lib.config.service import DEFAULT_VIDEO_POLL_TIMEOUT_SECONDS, ConfigService
+from lib.config.shared_text import SETTING as SHARED_TEXT_SETTING
+from lib.config.shared_text import supports_shared_text
 from lib.db import async_session_factory, get_async_session
 from lib.i18n import DEFAULT_LOCALE, translate_or
 from lib.infra.api_errors import ConflictError, UnprocessableError
@@ -56,6 +58,7 @@ from server.i18n import Locale, Translator
 from server.routers._validators import validate_backend_value
 from server.services.project.model_references import project_model_references
 from server.services.project.narration_settings import default_narration_tts
+from server.services.shared_text import agent_candidate, set_shared_text
 from server.services.tasks.generation_context import audio_backend_profile
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,7 @@ class _OptionsDict(TypedDict):
     video_backends: list[str]
     image_backends: list[str]
     text_backends: list[str]
+    shared_text_backends: list[str]
     audio_backends: list[str]
     provider_names: dict[str, str]
     model_names: dict[str, str]
@@ -174,6 +178,7 @@ class _ModelCandidate:
     fit: BucketFit  # 各任务类型桶的判定，连同不进桶的原因
     display_name: str  # 按请求语言成文的模型名
     entry: str | None = None  # 所对应条目的引用（「模型厂商/官方模型名」）；对应不上条目时为 None
+    supports_shared_text: bool = False
 
     @property
     def provider(self) -> str:
@@ -240,6 +245,7 @@ async def _enumerate_candidates(
         repo = CustomProviderRepository(session)
         providers = await repo.list_providers()
         provider_name_map = {p.id: p.display_name for p in providers}
+        provider_map = {p.id: p for p in providers}
         enabled_models = await repo.list_all_enabled_models()
         endpoint_repo = CustomEndpointRepository(session)
         for model in enabled_models:
@@ -248,6 +254,7 @@ async def _enumerate_candidates(
                 continue
             pid = make_provider_id(model.provider_id)
             entry = model_entry(model.model_id, endpoint_spec.media_type, model.entry_binding)
+            provider = provider_map.get(model.provider_id)
             candidates.append(
                 _ModelCandidate(
                     option=f"{pid}/{model.model_id}",
@@ -260,6 +267,9 @@ async def _enumerate_candidates(
                         entry_binding=model.entry_binding,
                     ),
                     display_name=model.display_name,
+                    supports_shared_text=provider is not None and supports_shared_text(
+                        provider.base_url, provider.api_key, model.endpoint, model.path_overrides
+                    ),
                     entry=entry.key.ref if entry is not None else None,
                 )
             )
@@ -428,6 +438,7 @@ async def _build_options(svc: ConfigService, session: AsyncSession, locale: str 
         video_backends=by_media["video_backends"],
         image_backends=by_media["image_backends"],
         text_backends=by_media["text_backends"],
+        shared_text_backends=[candidate.option for candidate in candidates if candidate.supports_shared_text],
         audio_backends=by_media["audio_backends"],
         provider_names=provider_names,
         model_names=_model_names(candidates),
@@ -478,6 +489,8 @@ class SystemConfigPatchRequest(BaseModel):
     default_image_backend_t2i: str | None = None
     default_image_backend_i2i: str | None = None
     default_text_backend: str | None = None
+    shared_text_backend: str | None = None
+    import_agent_text_backend: bool = False
     default_audio_backend: str | None = None
     narration_voice: str | None = None
     narration_speed: float | None = None
@@ -529,6 +542,7 @@ async def get_system_config(
 ) -> dict[str, Any]:
     # Read all settings in a single query
     all_s = await svc.get_all_settings()
+    candidate = await agent_candidate(session)
     video_generate_audio_raw = all_s.get("video_generate_audio", "")
     video_generate_audio = (
         video_generate_audio_raw.lower() in ("true", "1", "yes")
@@ -556,6 +570,8 @@ async def get_system_config(
         "default_image_backend_t2i": all_s.get("default_image_backend_t2i", ""),
         "default_image_backend_i2i": all_s.get("default_image_backend_i2i", ""),
         "default_text_backend": all_s.get("default_text_backend", ""),
+        "shared_text_backend": all_s.get(SHARED_TEXT_SETTING) or None,
+        "shared_text_agent_candidate": candidate[1].model if candidate else None,
         "default_audio_backend": all_s.get("default_audio_backend", ""),
         "narration_voice": all_s.get("narration_voice", ""),
         "narration_speed": narration_speed,
@@ -823,6 +839,7 @@ def _is_valid_proxy_prefix(prefix: str) -> bool:
 @router.patch("/system/config")
 async def patch_system_config(
     req: SystemConfigPatchRequest,
+    request: Request,
     svc: Annotated[ConfigService, Depends(get_config_service)],
     _t: Translator,
     locale: Locale,
@@ -831,6 +848,14 @@ async def patch_system_config(
     patch: dict[str, Any] = {}
     for field_name in req.model_fields_set:
         patch[field_name] = getattr(req, field_name)
+
+    created_provider = False
+    if req.import_agent_text_backend and SHARED_TEXT_SETTING in patch:
+        raise UnprocessableError("shared_text_import_conflict")
+    if req.import_agent_text_backend or SHARED_TEXT_SETTING in patch:
+        created_provider = await set_shared_text(
+            session, (req.shared_text_backend or "").strip(), import_agent=req.import_agent_text_backend
+        )
 
     # Validate backend references (empty string = auto-resolve)
     for backend_key in (
@@ -914,6 +939,11 @@ async def patch_system_config(
             await svc.set_setting(key, str(value).strip() if value else "")
 
     await session.commit()
+
+    if created_provider:
+        from server.routers.custom_providers import invalidate_provider_caches
+
+        await invalidate_provider_caches(request)
 
     # Return updated config
     return await get_system_config(svc=svc, locale=locale, session=session)

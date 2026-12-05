@@ -19,12 +19,12 @@ from lib.config.url_utils import ensure_openai_base_url
 logger = logging.getLogger(__name__)
 
 _app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-_credentials: dict[str, tuple[str, str]] = {}
+_credentials: dict[str, tuple[str, str, str | None]] = {}
 _lock = threading.Lock()
 _port: int | None = None
 
 
-def register(base_url: str, api_key: str) -> tuple[str, str]:
+def register(base_url: str, api_key: str, *, model: str | None = None) -> tuple[str, str]:
     """Return a local endpoint and opaque key bound to this session's credentials."""
     global _port
     with _lock:
@@ -35,10 +35,11 @@ def register(base_url: str, api_key: str) -> tuple[str, str]:
             _port = listener.getsockname()[1]
             server = uvicorn.Server(uvicorn.Config(_app, log_level="error", access_log=False))
             threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True).start()
-        token = next((key for key, value in _credentials.items() if value == (base_url, api_key)), None)
+        credential = (base_url, api_key, model)
+        token = next((key for key, value in _credentials.items() if value == credential), None)
         if token is None:
             token = secrets.token_urlsafe(32)
-            _credentials[token] = (base_url, api_key)
+            _credentials[token] = credential
         return f"http://127.0.0.1:{_port}", token
 
 
@@ -83,13 +84,7 @@ def _error(status: int, message: str) -> JSONResponse:
     )
 
 
-@_app.post("/v1/messages")
-async def messages(request: Request, body: dict):
-    token = request.headers.get("x-api-key", "") or request.headers.get("authorization", "").removeprefix("Bearer ")
-    credential = _credentials.get(token)
-    if not credential:
-        return _error(401, "Invalid bridge key")
-    base_url, api_key = credential
+async def complete(base_url: str, api_key: str, body: dict, *, model: str | None = None):
     url = provider_request_url(base_url)
     use_responses = url.endswith(_RESPONSES)
     suffix, provider = (_RESPONSES, "openai") if use_responses else (_CHAT_COMPLETIONS, "custom_openai")
@@ -104,19 +99,29 @@ async def messages(request: Request, body: dict):
     options = {key: body[key] for key in _MESSAGE_FIELDS if key in body}
     if use_responses:
         options["store"] = False
+    return await lite_messages.acreate(
+        model=f"{provider}/{model or body['model']}",
+        messages=body["messages"],
+        max_tokens=body.get("max_tokens", 4096),
+        stream=body.get("stream", False),
+        api_base=url.removesuffix(suffix),
+        api_key=api_key,
+        timeout=300,
+        num_retries=0,
+        drop_params=True,
+        **options,
+    )
+
+
+@_app.post("/v1/messages")
+async def messages(request: Request, body: dict):
+    token = request.headers.get("x-api-key", "") or request.headers.get("authorization", "").removeprefix("Bearer ")
+    credential = _credentials.get(token)
+    if not credential:
+        return _error(401, "Invalid bridge key")
+    base_url, api_key, model = credential
     try:
-        result = await lite_messages.acreate(
-            model=f"{provider}/{body['model']}",
-            messages=body["messages"],
-            max_tokens=body.get("max_tokens", 4096),
-            stream=body.get("stream", False),
-            api_base=url.removesuffix(suffix),
-            api_key=api_key,
-            timeout=300,
-            num_retries=0,
-            drop_params=True,
-            **options,
-        )
+        result = await complete(base_url, api_key, body, model=model)
     except (OpenAIError, KeyError, TypeError, ValueError) as exc:
         status = getattr(exc, "status_code", None)
         if isinstance(status, int) and 400 <= status <= 599:

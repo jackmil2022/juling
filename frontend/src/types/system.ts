@@ -6,6 +6,8 @@ export interface SystemConfigSettings {
   default_image_backend_t2i?: string;
   default_image_backend_i2i?: string;
   default_text_backend: string;
+  shared_text_backend: string | null;
+  shared_text_agent_candidate: string | null;
   default_audio_backend?: string;
   narration_voice?: string;
   narration_speed?: number | null;
@@ -30,6 +32,7 @@ export interface SystemConfigOptions {
   video_backends: string[];
   image_backends: string[];
   text_backends: string[];
+  shared_text_backends: string[];
   audio_backends?: string[];
   provider_names?: Record<string, string>;
   /** "provider_id/model_id" → 按 Accept-Language 成文的模型名；缺键即退回 model id。 */
@@ -167,6 +170,8 @@ export interface SystemConfigPatch {
   default_image_backend_t2i?: string;
   default_image_backend_i2i?: string;
   default_text_backend?: string;
+  shared_text_backend?: string | null;
+  import_agent_text_backend?: boolean;
   default_audio_backend?: string;
   narration_voice?: string;
   narration_speed?: number | null;

@@ -17,7 +17,7 @@ from lib.backends.text_backends.base import (
     chat_completion_result,
     check_truncation,
     merge_billed_usage,
-    resolve_schema,
+    resolve_strict_openai_schema,
     strip_leading_think_block,
     structured_fallback_reason,
     truncate_for_log,
@@ -84,6 +84,9 @@ class OpenAITextBackend:
     @property
     def capabilities(self) -> set[TextCapability]:
         return self._capabilities
+
+    async def aclose(self) -> None:
+        await self._client.close()
 
     async def generate(self, request: TextGenerationRequest) -> TextGenerationResult:
         """生成文本回复。
@@ -155,7 +158,7 @@ class OpenAITextBackend:
             kwargs[self._max_tokens_param] = request.max_output_tokens
 
         if request.response_schema:
-            schema = resolve_schema(request.response_schema)
+            schema = resolve_strict_openai_schema(request.response_schema)
             kwargs["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {

@@ -7,10 +7,13 @@ assemble_backend（media_type=text）：内置文本 provider 全部经 Provider
 
 from __future__ import annotations
 
+from lib.backends.text_backends.openai import OpenAITextBackend
+from lib.backends.text_backends.openai_responses import OpenAIResponsesTextBackend
 from lib.backends.backend_assembly import assemble_backend
 from lib.backends.backend_assembly.assembler import OutputLimitFacts, output_limit_facts
 from lib.backends.text_backends.base import TextBackend, TextTaskType
 from lib.config.resolver import ConfigResolver
+from lib.config.shared_text import SharedTextBackend
 from lib.db import async_session_factory
 
 
@@ -26,7 +29,10 @@ async def create_text_backend_for_task(
     resolver = ConfigResolver(async_session_factory)
 
     async with resolver.session() as r:
-        provider_id, model_id = await r.text_backend_for_task(task_type, project_name)
+        selection = await r.text_backend_selection(task_type, project_name)
+        if isinstance(selection, SharedTextBackend):
+            return create_shared_text_backend(selection), selection.provider_id
+        provider_id, model_id = selection
         backend = await assemble_backend(
             provider_id=provider_id,
             media_type="text",
@@ -34,6 +40,11 @@ async def create_text_backend_for_task(
             resolver=r,
         )
     return backend, provider_id
+
+
+def create_shared_text_backend(selection: SharedTextBackend) -> OpenAITextBackend | OpenAIResponsesTextBackend:
+    backend_class = OpenAIResponsesTextBackend if selection.endpoint == "openai-responses" else OpenAITextBackend
+    return backend_class(api_key=selection.api_key, base_url=selection.base_url, model=selection.model)
 
 
 async def text_model_output_limit(provider_id: str, model_id: str) -> OutputLimitFacts:

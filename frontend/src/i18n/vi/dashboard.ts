@@ -424,6 +424,11 @@ export default {
   'no_image_providers_hint': 'Chưa có nhà cung cấp nào tạo được hình ảnh.',
   'text_models': 'Mô hình văn bản',
   'text_models_desc': 'Cấu hình mô hình văn bản theo bậc tác vụ; để trống để quay về mô hình mặc định.',
+  'shared_text_model': 'Mô hình văn bản dùng chung',
+  'shared_text_separate': 'Cấu hình riêng',
+  'shared_text_import': 'Nhập cấu hình Agent hiện tại',
+  'shared_text_hint': 'Trò chuyện, lập kế hoạch tập và các tác vụ văn bản dùng mô hình này. Khi lưu, hệ thống kiểm tra phản hồi trực tuyến và đầu ra có cấu trúc. Cấu hình riêng của dự án và các bậc mô hình tạm ngừng áp dụng.',
+  'shared_text_invalid': 'Mô hình dùng chung không khả dụng. Hãy chọn mô hình khác hoặc cấu hình riêng.',
   'no_text_providers_hint': 'Chưa có nhà cung cấp nào tạo được văn bản.',
   // GlobalHeader
   'mode_badge_drama': 'Phim truyện 16:9',

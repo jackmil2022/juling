@@ -423,6 +423,11 @@ export default {
   'no_image_providers_hint': '还没有可生成图片的供应商。',
   'text_models': '文本模型',
   'text_models_desc': '按任务档位配置文本模型，留空回退默认模型',
+  'shared_text_model': '统一文本模型',
+  'shared_text_separate': '分别配置',
+  'shared_text_import': '从当前 Agent 配置导入',
+  'shared_text_hint': '聊天、分集和其他文本任务共用此模型。保存时验证聊天流式输出和分集结构化输出。启用期间暂停使用项目覆盖与模型档位。',
+  'shared_text_invalid': '统一文本模型不可用。请选择可用的模型，或恢复分别配置。',
   'no_text_providers_hint': '还没有可生成文本的供应商。',
   // GlobalHeader
   'mode_badge_drama': '剧情演绎 16:9',

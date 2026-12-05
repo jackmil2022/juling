@@ -422,6 +422,11 @@ export default {
   'no_image_providers_hint': 'No provider can generate images yet.',
   'text_models': 'Text Models',
   'text_models_desc': 'Configure text models by task tier; leave empty to fall back to the default model.',
+  'shared_text_model': 'Shared text model',
+  'shared_text_separate': 'Configure separately',
+  'shared_text_import': 'Import current Agent configuration',
+  'shared_text_hint': 'Chat, episode planning, and other text tasks use this model. Saving checks chat streaming and structured output. Project overrides and model tiers are paused while enabled.',
+  'shared_text_invalid': 'The shared text model is unavailable. Select another model or configure separately.',
   'no_text_providers_hint': 'No provider can generate text yet.',
   // GlobalHeader
   'mode_badge_drama': 'Drama 16:9',
