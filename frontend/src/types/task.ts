@@ -17,6 +17,16 @@ export type TaskStatus =
 /** `render` 是本地渲染车道（成片等），不产生用量记录。 */
 export type TaskMediaType = "image" | "video" | "audio" | "render";
 
+export interface TaskExecution {
+  status: TaskStatus;
+  created_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  next_window_id: string | null;
+  events: { seq: number; stage: string; at: string }[];
+  has_more: boolean;
+}
+
 export interface TaskItem {
   task_id: string;
   project_name: string;

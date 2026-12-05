@@ -44,6 +44,8 @@ ENTRY_SUBTYPE_QUESTION_ANSWER = "question_answer"
 ENTRY_SUBTYPE_AGENT_TURN_FAILURE = "agent_turn_failure"
 ENTRY_SUBTYPE_COMPACT_SUMMARY = "compact_summary"
 ENTRY_SUBTYPE_SUBAGENT_OUTCOME = "subagent_outcome"
+ENTRY_SUBTYPE_MODEL_RETRY = "model_retry"
+ENTRY_SUBTYPE_MODEL_RESPONSE_STARTED = "model_response_started"
 
 SYSTEM_SUBTYPE_SKILL_INVOCATION = "skill_invocation"
 
@@ -282,6 +284,11 @@ class SdkMessageNormalizer:
         # 主线与多个 subagent 的消息会交错到达；按 parent 上下文分别等待
         # 各自的 result，禁止把两个执行上下文的故障对象拼成虚假观测。
         self._pending_turn_failures: dict[str | None, dict[str, Any]] = {}
+        self._retrying_contexts: set[str | None] = set()
+
+    def clear_model_retries(self) -> None:
+        """Discard request retry state when the whole turn ends."""
+        self._retrying_contexts.clear()
 
     def normalize(
         self,
@@ -294,11 +301,56 @@ class SdkMessageNormalizer:
             return []
         msg_type = message.get("type")
 
+        if msg_type == "system" and message.get("subtype") == "api_retry":
+            # SystemMessage 将 CLI 的实际字段放在 data 中。只投影计数和状态码，
+            # 避免把供应商错误正文、请求或凭据带进 UI。
+            data = message.get("data")
+            data = data if isinstance(data, dict) else message
+            attempt = data.get("attempt")
+            maximum = data.get("max_retries")
+            if type(attempt) is not int or type(maximum) is not int or not 1 <= attempt <= maximum:
+                return []
+            delay = data.get("retry_delay_ms")
+            status = data.get("error_status")
+            parent = _extract_parent(data) or _extract_parent(message)
+            self._retrying_contexts.add(parent)
+            entry = {
+                "type": ENTRY_TYPE_SYSTEM,
+                "subtype": ENTRY_SUBTYPE_MODEL_RETRY,
+                "retry": {
+                    "attempt": attempt,
+                    "max_retries": maximum,
+                    "retry_delay_ms": max(0, delay) if type(delay) is int else 0,
+                    "error_status": status if type(status) is int and 100 <= status <= 599 else None,
+                },
+                "uuid": data.get("uuid") or message.get("uuid") or f"entry-{uuid4().hex}",
+                "timestamp": data.get("timestamp") or message.get("timestamp") or utc_now_iso(),
+            }
+            if parent:
+                entry["parent_tool_use_id"] = parent
+            return [entry]
+
+        if msg_type == "stream_event":
+            event = message.get("event")
+            parent = _extract_parent(message)
+            if isinstance(event, dict) and event.get("type") == "message_start" and parent in self._retrying_contexts:
+                self._retrying_contexts.discard(parent)
+                entry = {
+                    "type": ENTRY_TYPE_SYSTEM,
+                    "subtype": ENTRY_SUBTYPE_MODEL_RESPONSE_STARTED,
+                    "uuid": f"entry-{uuid4().hex}",
+                    "timestamp": utc_now_iso(),
+                }
+                _copy_parent(message, entry)
+                return [entry]
+            return []
+
         if msg_type == "assistant":
             if self._capture_failures and message.get("error") is not None:
                 parent = _extract_parent(message)
                 self._pending_turn_failures[parent] = dict(message)
                 return []
+            self._retrying_contexts.discard(_extract_parent(message))
             content = normalize_content(message.get("content", []))
             for block in content:
                 if (
@@ -319,9 +371,13 @@ class SdkMessageNormalizer:
             return [entry]
 
         if msg_type == "result":
+            parent = _extract_parent(message)
+            if parent is None:
+                self.clear_model_retries()
+            else:
+                self._retrying_contexts.discard(parent)
             if not self._capture_failures:
                 return []
-            parent = _extract_parent(message)
             assistant = self._pending_turn_failures.pop(parent, None)
             if str(message.get("session_status") or "") == "interrupted":
                 return []
@@ -338,6 +394,20 @@ class SdkMessageNormalizer:
 
         if msg_type == "user":
             return self._normalize_user(message)
+
+        if msg_type == "system" and message.get("subtype") in {
+            "tool_execution_started", "tool_execution_finished", "tool_execution_task",
+        } and message.get("tool_use_id"):
+            return [{
+                "type": ENTRY_TYPE_SYSTEM,
+                "subtype": message["subtype"],
+                "tool_use_id": message["tool_use_id"],
+                "task_id": message.get("task_id"),
+                "batch_id": message.get("batch_id"),
+                "task_status": message.get("status"),
+                "uuid": f"entry-{uuid4().hex}",
+                "timestamp": utc_now_iso(),
+            }]
 
         if msg_type == "system" and message.get("subtype") in _TASK_SUBTYPES:
             sys_entry: dict[str, Any] = {

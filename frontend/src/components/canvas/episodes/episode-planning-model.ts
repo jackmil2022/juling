@@ -1,8 +1,39 @@
-import type { EpisodesView, TaskItem } from "@/types";
+import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
+import { useAssistantStore } from "@/stores/assistant-store";
+import { useActiveResourceIds } from "@/stores/tasks-store";
+import type { EpisodesView, TaskItem, Turn } from "@/types";
 import { outputTruncationOf, type OutputTruncation } from "@/utils/output-truncation";
 
 const EPISODE_PLAN_TASK_TYPE = "text_episode_plan";
 const CASCADE_FAILURE_CODE = "cascade_blocked_dependency";
+
+function planningTurn(turn: Turn): boolean {
+  return turn.content.some((block) =>
+    (block.type === "tool_use" && block.name === "mcp__juling__plan_episodes") ||
+    (block.type === "skill_invocation" && block.skill_name === "episode-planning") ||
+    (turn.type === "user" && block.type === "text" && /^\/(?:episode-planning|plan-episodes|h3-prompt-writing episodes)(?:\s|$)/.test(block.text ?? "")),
+  );
+}
+
+/** 从当前 Agent 会话识别本轮分集，兼容升级前仍在队列中的任务。 */
+export function useAgentEpisodePlanning(projectName: string): boolean {
+  return useAssistantStore((state) => {
+    if (state.currentProject !== projectName || state.sessionStatus !== "running") return false;
+    if (state.draftTurn && planningTurn(state.draftTurn)) return true;
+    for (let index = state.turns.length - 1; index >= 0; index--) {
+      const turn = state.turns[index];
+      if (planningTurn(turn)) return true;
+      if (turn.type === "user") break;
+    }
+    return false;
+  });
+}
+
+export function useEpisodePlanningActive(projectName: string): boolean {
+  const agent = useAgentEpisodePlanning(projectName);
+  const legacy = useActiveResourceIds(EPISODE_PLAN_TASK_TYPE, projectName);
+  return agent || EPISODE_PLANNING_SLOTS.some((slot) => legacy.has(slot));
+}
 
 /** 规划起点之后还没分集的原文体量：各文件最后一个切出集之后的部分，不含夹在切出集之间的未切分原文。 */
 export function remainingUnits(view: EpisodesView): number {

@@ -44,6 +44,7 @@ from lib.episode.episode_paths import (
     SCRIPT_PLAN_LEGACY_FILENAMES,
     episode_drafts_dir,
 )
+from lib.generation.task_execution import report_stage
 from lib.generation.video_request_facts import (
     CONFIGURED_VIDEO_IDENTITY,
     VideoRequestFacts,
@@ -1030,6 +1031,7 @@ class ScriptGenerator:
                 max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
             )
         )
+        report_stage("validating")
         response_text = result.text
         if self.generation_mode == "reference_video":
             script_data, new_assets = self._parse_ad_reference_response(response_text, episode)
@@ -1064,6 +1066,7 @@ class ScriptGenerator:
                 project_update=new_assets.apply_to_project,
             )
 
+        report_stage("writing")
         output_path = await run_sync_transaction(_issue_and_save)
         if registered_assets is not None:
             registered_assets[:] = new_assets.registered()

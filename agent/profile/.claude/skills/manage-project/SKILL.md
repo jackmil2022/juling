@@ -8,4 +8,4 @@ user-invocable: false
 
 执行前，用 Read 读取[项目字段、资产登记、源文、回收站与视频模型能力](references/project-management.md)（项目内 `.claude/skills/manage-project/references/project-management.md`）。按需选择相关章节。
 
-整本源文格式清洗、分集和项目数据升级失败，按 [h3-prompt-writing](../h3-prompt-writing/SKILL.md) 的对应分支处理。
+整本源文清洗和分集使用 [分集规划技能](../episode-planning/SKILL.md)。项目数据升级失败使用 [h3-prompt-writing](../h3-prompt-writing/SKILL.md) 的 `migration` 分支。

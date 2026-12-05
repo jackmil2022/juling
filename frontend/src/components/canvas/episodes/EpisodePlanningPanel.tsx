@@ -18,7 +18,7 @@ import type { EpisodesView } from "@/types";
 import { errMsg } from "@/utils/async";
 import { lastInstruction, rememberInstruction } from "@/utils/last-instruction";
 
-import { lastPlanningFailure, remainingUnits, wholeSourceStats } from "./episode-planning-model";
+import { lastPlanningFailure, remainingUnits, useAgentEpisodePlanning, wholeSourceStats } from "./episode-planning-model";
 import { formatSpoken, formatVolume } from "./episodes-view-model";
 import { PlanningFailureNote } from "./PlanningFailureNote";
 
@@ -41,6 +41,7 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
   const [finishingWindow, setFinishingWindow] = useState(false);
   const instructionId = useId();
   const tasks = useTasksStore((s) => s.tasks);
+  const agentPlanning = useAgentEpisodePlanning(projectName);
   const targetSeconds = useProjectsStore((s) => s.currentProjectData?.episode_target_duration ?? null);
   const failure = useMemo(() => (active ? null : lastPlanningFailure(tasks, projectName)), [active, tasks, projectName]);
   const queuedWindow = tasks.some(
@@ -104,9 +105,13 @@ export function EpisodePlanningPanel({ projectName, view, active, onStarted }: P
           <PopoverTitle>{t("dashboard:episode_planning_running", { percent })}</PopoverTitle>
         </div>
         <PopoverDescription>
-          {finishingWindow ? t("dashboard:episode_planning_finishing") : t("dashboard:episode_planning_running_hint")}
+          {agentPlanning ? t("dashboard:agent_status_running") : finishingWindow ? t("dashboard:episode_planning_finishing") : t("dashboard:episode_planning_running_hint")}
         </PopoverDescription>
-        {!stopRequested ? (
+        {agentPlanning ? (
+          <Button variant="outline" size="sm" className="self-start" onClick={() => useAppStore.getState().setAssistantPanelOpen(true)}>
+            {t("dashboard:open_assistant_panel")}
+          </Button>
+        ) : !stopRequested ? (
           <Button variant="outline" size="sm" className="self-start" onClick={() => void stop()}>
             {t("dashboard:episode_planning_stop")}
           </Button>

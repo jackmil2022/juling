@@ -415,6 +415,15 @@ class ProjectEventService:
         if channel is None or not changes:
             return
 
+        if all(change.get("action") == "task_execution_updated" for change in changes):
+            self._broadcast_changes(
+                project_name, channel,
+                fingerprint=channel.snapshot.fingerprint if channel.snapshot is not None else "",
+                source=source,
+                changes=[dict(change) for change in changes],
+            )
+            return
+
         channel.scan_now.clear()
 
         # 在册时机必须早于本批重建读盘，其它批次的补扫才让得掉这些身份

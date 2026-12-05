@@ -546,6 +546,10 @@ class GenerationQueue:
         # video task is reusable only when its durable narration request facts also match;
         # current TTS evidence and other mutable generation intent are re-read by the worker.
         result.pop("_existing_payload", None)
+        from lib.generation.task_execution import observe_task_link
+
+        if source == "embedded" and (observer := observe_task_link.get()) is not None:
+            observer(str(result["task_id"]), batch_id)
         if not result.get("deduped"):
             logger.info("任务入队 task_id=%s type=%s", result["task_id"], task_type)
         else:

@@ -29,8 +29,10 @@ export function draftSkillCommand(episode: number, docType: DraftDocType, revisi
 
 export function episodePlanningCommand(intent: "plan" | "continue" | "repartition" | "clean"): string;
 export function episodePlanningCommand(intent: "gap", scope: { source_file: string; end: number }): string;
-export function episodePlanningCommand(intent: string, scope?: { source_file: string; end: number }): string {
-  const command = `${SKILL_COMMAND} episodes ${intent}`;
+export function episodePlanningCommand(intent: "replan", scope: { episode_id: number }): string;
+export function episodePlanningCommand(intent: "replan-continue", scope: { candidate_id: string }): string;
+export function episodePlanningCommand(intent: string, scope?: { source_file: string; end: number } | { episode_id: number } | { candidate_id: string }): string {
+  const command = `/episode-planning ${intent}`;
   return scope ? `${command} ${JSON.stringify(scope)}` : command;
 }
 
@@ -70,9 +72,14 @@ export function presentSkillCommand(original: string, t: TFunction): SkillComman
     return present(t("dashboard:skill_task_migration"));
   }
 
-  const planning = /^(?:\/h3-prompt-writing episodes|\/plan-episodes) (plan|continue|repartition|clean|gap)(?: (.+))?$/.exec(firstLine);
+  const planning = /^(?:\/episode-planning|\/h3-prompt-writing episodes|\/plan-episodes) (plan|continue|repartition|clean|gap|replan|replan-continue)(?: (.+))?$/.exec(firstLine);
   if (planning) {
     const [, intent, args] = planning;
+    if (intent === "replan" || intent === "replan-continue") {
+      const scope = args && readArguments(args);
+      if (!scope || (intent === "replan" ? typeof scope.episode_id !== "number" : typeof scope.candidate_id !== "string")) return null;
+      return present(t(intent === "replan" ? "dashboard:replan_title" : "dashboard:guide_continue_plan_action"));
+    }
     if (intent === "gap") {
       const scope = args && readArguments(args);
       if (!scope || typeof scope.source_file !== "string" || typeof scope.end !== "number") return null;

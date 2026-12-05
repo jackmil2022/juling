@@ -25,6 +25,14 @@ export interface ImagePayload {
   media_type: string;
 }
 
+/** 供应商请求失败后 SDK 报告的实际重试信息。 */
+export interface ModelRetry {
+  attempt: number;
+  max_retries: number;
+  retry_delay_ms: number;
+  error_status: number | null;
+}
+
 export interface ContentBlock {
   type:
     | "text"
@@ -36,8 +44,10 @@ export interface ContentBlock {
     | "interrupt_notice"
     | "question_answer"
     | "agent_failure"
+    | "model_retry"
     | "compact_summary"
     | "image";
+  retry?: ModelRetry;
   text?: string;
   thinking?: string;
   id?: string;
@@ -46,6 +56,12 @@ export interface ContentBlock {
   result?: string;
   is_error?: boolean;
   tool_use_id?: string;
+  execution?: {
+    startedAt?: string;
+    finishedAt?: string;
+    status?: string;
+    tasks: { id: string; batchId?: string }[];
+  };
   content?: string;
   // skill_invocation 块字段（写入点定型，只有名与入参，无注入全文）
   skill_name?: string;
@@ -126,6 +142,7 @@ export interface TimelineEntry {
   // agent_turn_failure / subagent_outcome；user 条目为 question_answer / compact_summary
   subtype?: string;
   task_id?: string | null;
+  batch_id?: string | null;
   description?: string;
   summary?: string | null;
   task_status?: string | null;
@@ -137,6 +154,7 @@ export interface TimelineEntry {
   answers?: Record<string, string> | null;
   // agent_turn_failure 系统条目
   failure?: FailureObservation;
+  retry?: ModelRetry;
 }
 
 /** 排队消息的状态：`queued` 已交给 Agent、等待被接纳；`unsent` Agent 进程退出时仍在排队，需由用户决定发送、编辑或删除。 */

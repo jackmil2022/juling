@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 
 from server.agent_runtime.event_log import (
     ENTRY_SUBTYPE_AGENT_TURN_FAILURE,
+    ENTRY_SUBTYPE_MODEL_RETRY,
     ENTRY_TYPE_ASSISTANT,
     REPLAYED_USER_ECHO_ENTRY_UUID_KEY,
     REPLAYED_USER_ECHO_KEY,
@@ -77,6 +78,10 @@ class DraftAccumulator:
     @property
     def rev(self) -> int:
         return self._rev
+
+    @property
+    def parent_tool_use_id(self) -> str | None:
+        return self._parent_tool_use_id
 
     def apply_stream_event(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """处理一条 stream_event 消息，返回要广播的瞬时 delta 载荷（或 None）。"""
@@ -268,6 +273,10 @@ class SessionEntryPipeline:
 
         if msg_type == "stream_event":
             delta = self.draft.apply_stream_event(msg_dict)
+            # 恢复响应的首帧先入日志，断线重连不会继续显示已经结束的重试。
+            event = msg_dict.get("event")
+            if isinstance(event, dict) and event.get("type") == "message_start":
+                await self._append_normalized(session_id, self._normalizer.normalize(msg_dict))
             if delta is not None:
                 self._broadcast({"type": "log_delta", "session_id": session_id, **delta})
             return
@@ -308,6 +317,10 @@ class SessionEntryPipeline:
             self.draft.clear_for_message(msg_dict.get("message_id"))
         if not entries:
             return
+        for entry in entries:
+            if entry.get("subtype") == ENTRY_SUBTYPE_MODEL_RETRY:
+                if self.draft.parent_tool_use_id == entry.get("parent_tool_use_id"):
+                    self.draft.clear()
         await self._append_normalized(session_id, entries)
 
     async def _record_user_message_link(self, session_id: str, msg_dict: dict[str, Any]) -> None:
@@ -373,6 +386,7 @@ class SessionEntryPipeline:
         session_id = self._session_id_provider()
         if not session_id:
             return []
+        self._normalizer.clear_model_retries()
         appended = await self._append_interrupt_deduped(session_id, build_interrupt_entry())
         for entry in appended:
             self._broadcast({"type": "log_entry", "session_id": session_id, "entry": entry})

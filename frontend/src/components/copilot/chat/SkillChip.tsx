@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import type { ContentBlock } from "@/types";
 import { WorkDetail, WorkRow, useSessionDone } from "./WorkRow";
 import { SKILL_ICON } from "./work-label";
 
@@ -14,17 +15,19 @@ interface SkillChipProps {
   pending?: boolean;
   failed?: boolean;
   result?: string;
+  execution?: ContentBlock["execution"];
 }
 
-export function SkillChip({ name, args, pending = false, failed = false, result }: SkillChipProps) {
+export function SkillChip({ name, args, pending = false, failed = false, result, execution }: SkillChipProps) {
   const { t } = useTranslation("dashboard");
   const sessionDone = useSessionDone();
-  const status = failed ? "error" : !pending ? "ok" : sessionDone ? "stopped" : "running";
+  const status = failed || execution?.status === "failed" ? "error"
+    : !pending || execution?.status === "completed" ? "ok" : sessionDone ? "stopped" : "running";
   const input = args?.trim() ? args : "";
   const output = result?.trim() ? result : "";
 
   return (
-    <WorkRow icon={SKILL_ICON} name={`/${name || t("skill_chip_unknown")}`} summary={args} status={status}>
+    <WorkRow icon={SKILL_ICON} name={`/${name || t("skill_chip_unknown")}`} summary={args} status={status} execution={execution}>
       {(input || output) && (
         <>
           {input && <WorkDetail label={t("tool_call_input_label")} text={input} />}

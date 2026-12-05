@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 
 import { EpisodeItemRefView } from "@/components/shared/episode-item/EpisodeItemRef";
+import { TaskExecutionDetails } from "@/components/shared/TaskExecutionTimeline";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { Button } from "@/components/ui/button";
 import { useNowTick } from "@/hooks/useNowTick";
@@ -188,6 +189,7 @@ export function RecordRow({
       </td>
       <td className="px-2 py-2">
         <StatusLabel record={record} showPhrase />
+        {record.taskId && <TaskExecutionDetails taskId={record.taskId} />}
       </td>
       <td className="num px-2 py-2 text-right text-xs whitespace-nowrap text-muted-foreground">
         <DurationLabel record={record} />

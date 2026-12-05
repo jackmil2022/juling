@@ -4,7 +4,7 @@
 
 主 Agent 查项目状态和 `next_action`，派合适的子智能体，展示结果并取得用户确认后再推进。每次派发只传**文件路径和关键参数**，不传大块内容；子智能体完成一个明确目标即返回，由主 Agent 衔接动作。
 
-主 Agent 不读小说来判断剧情或选择分集点；分集边界交给 `plan_episodes`。为清理格式时只读取、编辑格式噪声，不做文学改写。
+主 Agent 按分集技能读取 `plan_episodes` 返回的源文窗口、理解剧情并选择分集锚点；工具负责校验和写入。清洗格式时保留正文。
 
 步骤适用性看计划。参考图生视频（`storyboard`，含 `grid_storyboard` 宫格开关）与参考生视频（`reference_video`）的数据结构及 schema 差异见 [生成模式](../../h3-prompt-writing/references/generation-modes.md)。
 
@@ -49,7 +49,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 ## `plan_episodes` / `reset_episode_planning`：分集规划
 
-按 [h3-prompt-writing 的分集规则](../../h3-prompt-writing/references/episode-planning.md) 处理，按本工作流的确认协议推进。
+按[分集规划技能](../../episode-planning/SKILL.md)处理，按本工作流的确认协议推进。
 
 ---
 

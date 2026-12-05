@@ -35,6 +35,7 @@ from lib.catalog.errors import ModelNotInCatalogError
 from lib.config.registry import PROVIDER_REGISTRY
 from lib.config.resolver import ConfigResolver
 from lib.config.service import ConfigService, read_video_poll_timeout_seconds
+from lib.generation.task_execution import observe_execution, report_stage
 from lib.custom_provider.comfyui.node_pool import (
     ComfyuiDispatchPool,
     ComfyuiPoolConfig,
@@ -947,7 +948,9 @@ class GenerationWorker:
             if task_type in ("video", "reference_video"):
                 # 派发时把当下的全局轮询超时写进任务字典，执行器与续跑执行器都从这里读。
                 task["video_poll_timeout_seconds"] = await read_video_poll_timeout_seconds()
-            result = await self._executor(task, claimed_provider_id=provider_id)
+            with observe_execution(task):
+                report_stage("preparing")
+                result = await self._executor(task, claimed_provider_id=provider_id)
         except asyncio.CancelledError:
             await asyncio.shield(self.queue.mark_task_interrupted(task_id))
             raise

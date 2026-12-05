@@ -118,15 +118,6 @@ function MessageFlowBody({ ref, onSubmitEdit, onRetryStartup }: MessageFlowProps
               <AgentFailureCard failure={startupFailure} announce onRetry={onRetryStartup} />
             </MessageScrollerItem>
           )}
-          {showRunningIndicator && (
-            <div role="status" className="flex h-5 items-center">
-              <span
-                aria-hidden
-                className="size-4 rounded-full border-2 border-primary border-r-transparent motion-safe:animate-spin"
-              />
-              <span className="sr-only">{t("thinking")}</span>
-            </div>
-          )}
         </MessageScrollerContent>
       </MessageScrollerViewport>
       <MessageScrollerButton />

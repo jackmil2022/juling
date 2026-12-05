@@ -4,7 +4,7 @@ import { useLocation } from "wouter";
 import { AlertTriangle, Bot, ChevronDown, Loader2 } from "lucide-react";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
+import { useEpisodePlanningActive } from "@/components/canvas/episodes/episode-planning-model";
 import { ApiRequestError } from "@/api/errors";
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
 import { projectMigrationCommand } from "@/components/shared/agent-skill-command";
@@ -19,7 +19,7 @@ import { useDemoWorkbench } from "@/onboarding/use-demo-workbench";
 import { useAppStore } from "@/stores/app-store";
 import { useProjectsStore } from "@/stores/projects-store";
 import { refreshAfterWrite } from "@/components/canvas/shared/refreshAfterWrite";
-import { useActiveResourceIds, useTasksStore } from "@/stores/tasks-store";
+import { useTasksStore } from "@/stores/tasks-store";
 import type { EpisodeMeta } from "@/types";
 import type { EpisodeNextStep, WorkflowStatus } from "@/types/workflow";
 import { errMsg } from "@/utils/async";
@@ -352,8 +352,7 @@ export function ProjectStatusBar({ projectName }: { projectName: string }) {
   const needsRepair = summary?.needs_repair === true;
   const workflowStatus = useProjectWorkflowStatus(projectName, !demoMode && !needsRepair && Boolean(summary));
   const episodes = useMemo(() => project?.episodes ?? [], [project?.episodes]);
-  const activePlanning = useActiveResourceIds("text_episode_plan", projectName);
-  const planningActive = EPISODE_PLANNING_SLOTS.some((slot) => activePlanning.has(slot));
+  const planningActive = useEpisodePlanningActive(projectName);
   const guide = useMemo(
     () => (workflowStatus ? projectNextGuide(t, workflowStatus, episodes, { planningActive }) : null),
     [t, workflowStatus, episodes, planningActive],

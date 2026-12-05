@@ -17,6 +17,7 @@ import os
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, McpSdkServerConfig
 from claude_agent_sdk.types import HookEvent, HookMatcher, SettingSource, SystemPromptPreset
@@ -295,6 +296,7 @@ class OptionsAssembler:
         can_use_tool: Callable[[str, dict[str, Any], Any], Any] | None = None,
         locale: str = DEFAULT_LOCALE,
         stderr: Callable[[str], None] | None = None,
+        execution_event: Callable[[dict[str, Any]], None] | None = None,
         session_id: str | None = None,
     ) -> Any:
         """Build ClaudeAgentOptions for a session.
@@ -358,6 +360,54 @@ class OptionsAssembler:
             ],
         }
 
+        # The MCP handler has no SDK tool_use_id. Pass a single-use token only to the
+        # in-process adapter, then remove it before the product validates arguments.
+        pending_links: dict[str, tuple[str, str]] = {}
+        link_key = "_juling_execution_link"
+
+        async def begin_execution(data: Any, tool_use_id: str | None, _context: Any) -> dict[str, Any]:
+            if execution_event is None or not tool_use_id:
+                return {}
+            name = str(data.get("tool_name") or "")
+            execution_event({"type": "system", "subtype": "tool_execution_started", "tool_use_id": tool_use_id})
+            if not name.startswith("mcp__juling__") or not isinstance(data.get("tool_input"), dict):
+                return {}
+            if len(pending_links) >= 256:
+                pending_links.pop(next(iter(pending_links)))
+            key = uuid4().hex
+            pending_links[key] = (name.removeprefix("mcp__juling__"), tool_use_id)
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "updatedInput": {**data["tool_input"], link_key: key},
+            }}
+
+        async def end_execution(data: Any, tool_use_id: str | None, _context: Any) -> dict[str, Any]:
+            if execution_event is not None and tool_use_id:
+                execution_event({
+                    "type": "system", "subtype": "tool_execution_finished", "tool_use_id": tool_use_id,
+                    "status": "failed" if data.get("hook_event_name") == "PostToolUseFailure" else "completed",
+                })
+            return {}
+
+        def resolve_task_link(tool_name: str, arguments: dict[str, Any]):
+            key = arguments.pop(link_key, None)
+            link = pending_links.pop(key, None) if isinstance(key, str) else None
+            if execution_event is None or link is None or link[0] != tool_name:
+                return None
+
+            def report(task_id: str, batch_id: str | None) -> None:
+                execution_event({
+                    "type": "system", "subtype": "tool_execution_task", "tool_use_id": link[1],
+                    "task_id": task_id, "batch_id": batch_id,
+                })
+
+            return report
+
+        if execution_event is not None:
+            hooks["PreToolUse"].append(HookMatcher(hooks=[begin_execution]))
+            hooks["PostToolUse"].append(HookMatcher(hooks=[end_execution]))
+            hooks["PostToolUseFailure"] = [HookMatcher(hooks=[end_execution])]
+
         provider_env = await self.build_provider_env_overrides()
         provider_env.update(
             {
@@ -379,7 +429,10 @@ class OptionsAssembler:
             # 沙箱、MCP 与角色定义都涉及磁盘 I/O，合并到一次线程调用。
             sandbox = policy.build_sandbox_settings(project_cwd)
             # 内置 剧灵 in-process MCP server — handler 跑在主进程，绕过 sandbox。
-            server = build_juling_mcp_server(project_name=project_name, data_root=self.data_root, user_id=user_id)
+            server = build_juling_mcp_server(
+                project_name=project_name, data_root=self.data_root, user_id=user_id,
+                resolve_task_link=resolve_task_link,
+            )
             return sandbox, server, load_skill_agents(project_cwd)
 
         sandbox_typed, juling_server, agents = await asyncio.to_thread(_build_project_runtime)

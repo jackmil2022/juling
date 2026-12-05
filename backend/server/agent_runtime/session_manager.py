@@ -226,7 +226,7 @@ _MERGED_SKILL_COMMANDS = {
     "/generate-storyboard": "/generate-assets 请使用分镜参考图分支。",
     "/generate-grid": "/generate-assets 请使用宫格参考图分支。",
     "/h3-image-prompt-writing": "/h3-prompt-writing 请使用图像分支。",
-    "/plan-episodes": "/h3-prompt-writing episodes",
+    "/plan-episodes": "/episode-planning",
     "/generate-script": "/h3-prompt-writing script",
     "/repair-project-migration": "/h3-prompt-writing migration",
     "/video-workflow": "/video-production 请按项目编排处理，点名旁白、剪辑或出片时使用对应分支。",
@@ -756,6 +756,7 @@ class SessionManager:
         locale: str = DEFAULT_LOCALE,
         stderr: Callable[[str], None] | None = None,
         session_id: str | None = None,
+        execution_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> Any:
         """委派给 ``OptionsAssembler.build``——SessionManager 不再直接构建 options 与
         hook，仅调用装配器；凭证注入、prompt 装配、hook 工厂均由装配器持有。"""
@@ -766,7 +767,17 @@ class SessionManager:
             locale=locale,
             stderr=stderr,
             session_id=session_id,
+            execution_event=execution_event,
         )
+
+    @staticmethod
+    def _execution_observer(managed_ref: list[ManagedSession | None]) -> Callable[[dict[str, Any]], None]:
+        def observe(event: dict[str, Any]) -> None:
+            managed = managed_ref[0]
+            if managed is not None and not managed._inbox_stopped:
+                managed._inbox.put_nowait(event)
+
+        return observe
 
     def _build_session_store(self):
         """委派给装配器的 session store 单例。AssistantService 经此拿到与 SDK options
@@ -925,6 +936,7 @@ class SessionManager:
                 can_use_tool=await self._build_can_use_tool_callback(temp_id, managed_ref),
                 locale=locale,
                 stderr=startup_stderr,
+                execution_event=self._execution_observer(managed_ref),
             )
         except Exception as exc:
             sdk_stderr = startup_stderr.render()
@@ -1346,6 +1358,7 @@ class SessionManager:
                 locale=locale,
                 stderr=startup_stderr,
                 session_id=None if resumable else meta.id,
+                execution_event=self._execution_observer(managed_ref),
             )
         except Exception as exc:
             sdk_stderr = startup_stderr.render()

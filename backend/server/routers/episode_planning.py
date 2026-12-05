@@ -1,13 +1,4 @@
-"""AI 分集规划的 Web 入口：AI 规划分集与重新规划。
-
-「AI 规划分集」调用 :func:`server.tool_runtime.start_episode_planning`：准入（有整本源文、没有悬而未决的
-重新规划候选）与 Agent 的 ``plan_episodes`` 同一个谓词，从账本推导的规划起点逐窗规划到整本源文结尾，每一窗是
-一个排队的文本任务。提交后立即返回首窗的生成批次，进度经任务事件与项目快照呈现。附加指令随任务传递，不写进项目。
-
-「从这一集开始重新规划」调用 :func:`server.tool_runtime.start_episode_replan`：逐窗生成一份候选，分集账本不动；
-生成中途停止后可以接着生成（:func:`server.tool_runtime.continue_episode_replan`）。候选的采纳与放弃见
-:mod:`lib.episode.episode_replan`。
-"""
+"""分集候选预览、采纳、放弃及旧任务停止入口。AI 分集由 Claude Agent 执行。"""
 
 import asyncio
 import logging
@@ -45,9 +36,7 @@ from server.tool_runtime import (
     Services,
     ToolProblem,
     ToolRequest,
-    continue_episode_replan,
     episode_planning_active,
-    start_episode_planning,
     start_episode_replan,
     stop_episode_planning,
 )
@@ -110,21 +99,7 @@ def _context(project_name: str, user_id: str) -> tuple[ProjectScope, CallerConte
 
 @router.post("/projects/{project_name}/episode-planning", include_in_schema=False)
 async def plan_episodes_to_end(project_name: str, req: EpisodePlanningRequest, user: CurrentUser, _t: Translator):
-    """提交 AI 分集规划，从规划起点逐窗规划到整本源文结尾，返回首窗的生成批次。
-
-    带 ``gap`` 时是「规划这段未切分的原文」：只规划到这段原文的结尾，新集按源文位置插入。
-    """
-    scope, caller, services = _context(project_name, user.id)
-    outcome = await start_episode_planning(
-        ToolRequest(PlanEpisodesRequest(instructions=req.instructions)),
-        scope,
-        caller,
-        services,
-        gap=None if req.gap is None else (req.gap.source_file, req.gap.end),
-    )
-    if outcome.problem is not None:
-        _raise_problem(outcome.problem, _t)
-    return {"batch": json_value(outcome.value)}
+    raise HTTPException(status_code=410, detail="分集规划已迁移至 Claude Agent")
 
 
 @router.post("/projects/{project_name}/episode-planning/stop")
@@ -176,15 +151,7 @@ class ReplanContinueRequest(BaseModel):
 
 @router.post("/projects/{project_name}/episode-replan/continue", dependencies=[Depends(require_project_migration_ok)])
 async def continue_replan(project_name: str, req: ReplanContinueRequest, user: CurrentUser, _t: Translator):
-    """接着生成中途停止的新的分集方案：从方案的结尾逐窗生成到整本源文结尾，沿用发起时的附加指令。
-
-    返回首窗的生成批次。方案已覆盖到结尾、已过时或已不在时按原因码拒绝；分集规划在进行时 409。
-    """
-    scope, caller, services = _context(project_name, user.id)
-    outcome = await continue_episode_replan(req.candidate_id, scope, caller, services)
-    if outcome.problem is not None:
-        _raise_problem(outcome.problem, _t)
-    return {"batch": json_value(outcome.value)}
+    raise HTTPException(status_code=410, detail="请在 Claude Agent 中继续生成分集方案")
 
 
 class ReplanAdoptRequest(BaseModel):

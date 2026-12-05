@@ -191,7 +191,6 @@ import type {
   AdoptSourceFileTarget,
   CreateEpisodeBody,
   EpisodeDeletionResponse,
-  EpisodePlanningResponse,
   EpisodeSourceWriteResult,
   EpisodesView,
   ManualSplitAction,
@@ -2190,34 +2189,6 @@ class API {
   }
 
   /**
-   * 从这一集开始重新规划：逐窗生成一份「新的分集方案」，分集账本在采纳前不变；提交即返首窗的生成批次。
-   * 已有方案或分集规划在进行时 409。附加指令随方案保存。
-   * @enqueue
-   */
-  static async startEpisodeReplan(
-    projectName: string,
-    episode: number,
-    instructions: string | null
-  ): Promise<EpisodePlanningResponse> {
-    return this.request(`/projects/${encodeURIComponent(projectName)}/episode-replan`, {
-      method: "POST",
-      body: JSON.stringify({ episode, instructions }),
-    });
-  }
-
-  /**
-   * 接着生成中途停止的新的分集方案：从方案的结尾逐窗生成到整本源文结尾，沿用发起时的附加指令；提交即返首窗的
-   * 生成批次。方案已覆盖到结尾或已过时时 409，分集规划在进行时 409。
-   * @enqueue
-   */
-  static async continueEpisodeReplan(projectName: string, candidateId: string): Promise<EpisodePlanningResponse> {
-    return this.request(`/projects/${encodeURIComponent(projectName)}/episode-replan/continue`, {
-      method: "POST",
-      body: JSON.stringify({ candidate_id: candidateId }),
-    });
-  }
-
-  /**
    * 采纳新的分集方案。不带 `revision` 时只返回服务端成文的后果；带上 `revision` 才采纳，
    * 后果在两次调用之间变了时再次返回确认。`deleteRetired` 把保留为无原文的集连同产物一起删除。
    */
@@ -2795,6 +2766,12 @@ class API {
   static async getTask(taskId: string): Promise<TaskItem> {
     const { task } = await this.request<{ task: TaskItem }>(`/tasks/${encodeURIComponent(taskId)}`);
     return task;
+  }
+
+  static async getTaskExecution(taskId: string, after: number, signal: AbortSignal) {
+    return this.request<import("@/types/task").TaskExecution>(
+      `/tasks/${encodeURIComponent(taskId)}/execution?after=${after}`, { signal },
+    );
   }
 
   static async listTasks(

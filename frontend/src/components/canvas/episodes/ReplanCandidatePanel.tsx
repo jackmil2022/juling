@@ -4,7 +4,9 @@ import type { TFunction } from "i18next";
 import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS, enqueueEpisodeReplanContinue } from "@/actions/generation";
+import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
+import { episodePlanningCommand } from "@/components/shared/agent-skill-command";
+import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -16,7 +18,7 @@ import { TruncatedText } from "@/components/shared/TruncatedText";
 import { errMsg } from "@/utils/async";
 import { episodeDisplayName } from "@/utils/episode-display";
 
-import { lastPlanningFailure } from "./episode-planning-model";
+import { lastPlanningFailure, useAgentEpisodePlanning } from "./episode-planning-model";
 import { ImpactConfirmDialog } from "./ImpactConfirmDialog";
 import { episodeHue, formatVolume } from "./episodes-view-model";
 import { PlanningFailureNote } from "./PlanningFailureNote";
@@ -50,6 +52,7 @@ export function ReplanCandidatePanel({ projectName, view, replan, episodes, gene
   const [discarding, setDiscarding] = useState(false);
   const [adoption, setAdoption] = useState<PendingAdoption | null>(null);
   const tasks = useTasksStore((s) => s.tasks);
+  const agentPlanning = useAgentEpisodePlanning(projectName);
   const deleteRetiredId = useId();
   if (!generating && stopRequested) setStopRequested(false);
 
@@ -66,7 +69,7 @@ export function ReplanCandidatePanel({ projectName, view, replan, episodes, gene
     }
     setBusy(true);
     try {
-      await enqueueEpisodeReplanContinue(projectName, replan.id);
+      prefillAssistant(episodePlanningCommand("replan-continue", { candidate_id: replan.id }));
     } catch (err) {
       fail(err);
     } finally {
@@ -144,7 +147,11 @@ export function ReplanCandidatePanel({ projectName, view, replan, episodes, gene
         </h2>
         <p className="text-muted-foreground">{t("dashboard:replan_generating_hint")}</p>
         <CompareLegend pending />
-        {!stopRequested ? (
+        {agentPlanning ? (
+          <Button variant="outline" size="sm" className="self-start" onClick={() => useAppStore.getState().setAssistantPanelOpen(true)}>
+            {t("dashboard:open_assistant_panel")}
+          </Button>
+        ) : !stopRequested ? (
           <Button variant="outline" size="sm" className="self-start" onClick={() => void stop()}>
             {t("dashboard:replan_stop")}
           </Button>

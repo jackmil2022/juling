@@ -35,6 +35,7 @@ from lib.episode.episode_paths import (
 )
 from lib.episode.episode_sources import episode_entry
 from lib.episode.source_kinds import DEFAULT_SOURCE_KIND
+from lib.generation.task_execution import report_stage
 from lib.generation.video_request_facts import (
     VideoRequestFacts,
     VideoRequestFactsError,
@@ -1057,6 +1058,7 @@ async def generate_drama_script_plan(
             ),
             project_name=project_name,
         )
+        report_stage("validating")
         content = _parse_normalized_content(result.text, schema)
         raw_scenes = content.get("scenes")
         if not isinstance(raw_scenes, list) or not raw_scenes:
@@ -1087,6 +1089,7 @@ async def generate_drama_script_plan(
                 )
             raise DraftQuarantinedError(report, len(violations))
 
+        report_stage("writing")
         await reissue_plan_item_ids(projects, project_name, episode, content)
         async with draft_locks.async_file_lock(draft_path):
             try:
@@ -1831,6 +1834,7 @@ async def generate_reference_script_plan(
             ),
             project_name=project_name,
         )
+        report_stage("validating")
         flat = _parse_script_plan_json(result.text, schema, label="script_plan 拆分内容", top_shape="{units}")
         flat_units = flat.get("units")
         if not isinstance(flat_units, list) or not flat_units:
@@ -1874,6 +1878,7 @@ async def generate_reference_script_plan(
             )
 
         # 编号只分配、不复用：落盘前由服务端发本集从没用过的编号，回执里的降级提示按发出的编号定位。
+        report_stage("writing")
         unit_ids = await run_sync_transaction(
             projects.reserve_item_ids, project_name, episode, "video_units", len(flat_units)
         )
@@ -2000,6 +2005,7 @@ async def generate_narration_script_plan(
             ),
             project_name=project_name,
         )
+        report_stage("validating")
         content = _parse_script_plan_json(
             result.text,
             NarrationScriptPlanDraft,
@@ -2038,6 +2044,7 @@ async def generate_narration_script_plan(
                 )
             raise DraftQuarantinedError(report, len(violations))
 
+        report_stage("writing")
         await reissue_plan_item_ids(projects, project_name, episode, content)
         async with draft_locks.async_file_lock(draft_path):
             try:

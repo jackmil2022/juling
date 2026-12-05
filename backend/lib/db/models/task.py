@@ -72,6 +72,16 @@ class Task(UserOwnedMixin, Base):
     )
 
 
+class TaskExecutionEvent(Base):
+    __tablename__ = "task_execution_events"
+    __table_args__ = (Index("ix_task_execution_events_task_seq", "task_id", "seq"), {"sqlite_autoincrement": True})
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.task_id", ondelete="CASCADE"), nullable=False)
+    stage: Mapped[str] = mapped_column(String, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class GenerationBatch(UserOwnedMixin, Base):
     __tablename__ = "batches"
 

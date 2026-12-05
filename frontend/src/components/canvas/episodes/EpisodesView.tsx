@@ -4,11 +4,9 @@ import { useLocation, useSearch } from "wouter";
 import { BookOpen, Upload } from "lucide-react";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { useProjectsStore } from "@/stores/projects-store";
-import { useActiveResourceIds } from "@/stores/tasks-store";
 import type { EpisodesView as EpisodesViewData } from "@/types";
 import { errMsg } from "@/utils/async";
 
@@ -22,6 +20,7 @@ import { SourceManuscript } from "./SourceManuscript";
 import { SourceUploadDialog } from "./SourceUploadDialog";
 import { UnregisteredFilesBanner } from "./UnregisteredFiles";
 import { caretEpisode } from "./manual-split-model";
+import { useEpisodePlanningActive } from "./episode-planning-model";
 import { replanCompare } from "./replan-compare-model";
 import { useDeleteEpisode } from "./useDeleteEpisode";
 import { useManualSplit } from "./useManualSplit";
@@ -141,8 +140,7 @@ export function EpisodesView({ projectName }: { projectName: string }) {
   const [current, setCurrent] = useCurrentEpisode(manuscriptRef, view);
   const episodeHeaders = useRef(new Map<number, HTMLElement>());
   const fileBars = useRef(new Map<string, HTMLElement>());
-  const activePlanning = useActiveResourceIds("text_episode_plan", projectName);
-  const planning = EPISODE_PLANNING_SLOTS.some((slot) => activePlanning.has(slot));
+  const planning = useEpisodePlanningActive(projectName);
 
   const locate = useCallback(
     (episode: number) => {

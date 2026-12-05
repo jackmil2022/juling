@@ -17,6 +17,7 @@ from lib.final_cut.errors import FinalCutError
 from lib.final_cut.service import FinalCutRender, FinalCutService
 from lib.generation.generation_result import GenerationAction, GenerationProblem, encode_generation_problem
 from lib.generation.render_lane import RENDER_MEDIA_TYPE
+from lib.generation.task_execution import report_stage
 from lib.jianying_draft.basis import (
     WITH_NARRATION,
     WITHOUT_NARRATION,
@@ -168,6 +169,7 @@ async def execute_render_task(task: dict[str, Any], *, projects: ProjectManager 
     if executor is None:
         raise ValueError(f"unsupported render task_type: {task_type}")
     try:
+        report_stage("rendering")
         return await executor(task, projects or get_project_manager())
     except (FinalCutError, JianyingDraftError, EditTimelineError) as exc:
         raise RuntimeError(encode_generation_problem(render_problem(exc))) from exc

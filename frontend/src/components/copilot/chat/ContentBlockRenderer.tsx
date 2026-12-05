@@ -68,6 +68,7 @@ export function ContentBlockRenderer({ block, index, streaming, announce }: Cont
             name={extractSkillName(block.input)}
             args={extractSkillArgs(block.input)}
             pending={block.result === undefined}
+            execution={block.execution}
             failed={block.is_error}
             result={block.result}
           />
@@ -110,6 +111,9 @@ export function ContentBlockRenderer({ block, index, streaming, announce }: Cont
         />
       );
 
+    case "model_retry":
+      return block.retry ? <ModelRetryNotice retry={block.retry} /> : null;
+
     case "interrupt_notice":
       return <InterruptNoticeBlock key={block.id ?? `block-${index}`} />;
 
@@ -143,6 +147,16 @@ export function ContentBlockRenderer({ block, index, streaming, announce }: Cont
       return <TextBlock key={block.id ?? `block-${index}`} text={fallback} />;
     }
   }
+}
+
+function ModelRetryNotice({ retry }: { retry: NonNullable<ContentBlock["retry"]> }) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 px-1 py-1 text-xs text-muted-foreground">
+      <span>{retry.error_status !== null ? `HTTP ${retry.error_status}` : t("agent_status_request_failed")}</span>
+      <span>{t("agent_status_retry", { attempt: retry.attempt, total: retry.max_retries })}</span>
+    </div>
+  );
 }
 
 function extractSkillName(input: Record<string, unknown> | undefined): string {

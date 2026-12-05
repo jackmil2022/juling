@@ -55,20 +55,18 @@ from lib.episode.episode_paths import (
     episode_source_relpath,
 )
 from lib.episode.episode_planner import (
-    CandidatePlanResult,
     EpisodePlanner,
     LedgerStats,
     NoCutPointError,
+    PlanningWindowReady,
+    PlanningConflictError,
     PlanResult,
 )
 from lib.episode.episode_replan import (
     ReplanError,
     create_replan_candidate,
-    discard_replan_candidate,
-    record_replan_interruption,
     replan_candidate,
     replan_scope,
-    resume_replan_candidate,
 )
 from lib.episode.episode_reset import (
     EpisodeResetError,
@@ -203,7 +201,6 @@ from lib.speech.narration_config import (
 from lib.speech.speech_composition import SpeechProblemCode
 from lib.workflow.operation_admission import admit_plan_episodes, whole_source_present
 from lib.workflow.workflow_plan import (
-    EPISODE_PLANNING_NEXT_SLOT,
     EPISODE_PLANNING_SLOT,
     EPISODE_PLANNING_SLOTS,
     TEXT_DRAFT_REPAIR_TASK_TYPE,
@@ -857,8 +854,6 @@ async def _submit_text_task(
             problem = problem_from_task_failure(task.get("error_message"))
             return ToolOutcome(problem=ToolProblem(**problem.model_dump(mode="json")))
         result = task.get("result") or {}
-        if task_type == _TEXT_EPISODE_PLAN:
-            return ToolOutcome(value=PlanEpisodesResult.model_validate(result))
         if task_type == TEXT_DRAFT_REPAIR_TASK_TYPE:
             return ToolOutcome(value=DraftRepairResult.model_validate(result))
         return ToolOutcome(value=TextGenerationResult(**result))
@@ -2607,6 +2602,11 @@ class PlanEpisodesRequest(BaseModel):
         description="可选：只规划指定文件中截至 end 的未切分原文；长段分批时每次调用沿用相同范围。",
     )
 
+    revision: str | SkipJsonSchema[None] = Field(default=None, description="读取窗口返回的 revision；提交时必填")
+    episodes: list[dict[str, Any]] | SkipJsonSchema[None] = Field(default=None, description="Agent 规划的条目：title、hook、end_anchor；drama 还需 story_beats、next_episode_teaser。读取时省略。")
+    candidate_id: str | SkipJsonSchema[None] = Field(default=None, description="接续或提交候选方案时的候选 ID")
+    replan_from_episode: PositiveEpisode | SkipJsonSchema[None] = Field(default=None, description="首次生成候选时指定起始集 ID；提交时使用返回的 candidate_id")
+
     @field_validator("instructions")
     @classmethod
     def _validate_instructions(cls, value: str | None) -> str | None:
@@ -2918,83 +2918,36 @@ def _format_plan(result: PlanResult, project: Mapping[str, Any], *, gap: bool = 
     return "\n".join(lines)
 
 
-#: 请求过停止的执行中窗口（任务 ID）。停止请求可能落在下一窗排入之前：本窗刚被领取，或本窗含结尾、
-#: 要等模型返回本批才知道还要不要排下一窗。这些窗口不再排下一窗。worker 与停止请求同在服务进程内。
-_STOPPED_PLANNING_WINDOWS: set[str] = set()
-
-
-@dataclass(frozen=True, slots=True)
-class _PlanningChain:
-    """Web 逐窗串联中正在执行的那一窗：本批之后还有原文待规划时，把下一窗排进另一个占用槽，
-    依赖本窗成功后才执行。窗口不含结尾时在请求模型之前排入，停止规划即可取消它；停止时还没排入的，
-    本窗不再排。"""
-
-    task: Mapping[str, Any]
-    services: Services
-
-    async def queue_next_window(self) -> None:
-        if str(self.task["task_id"]) in _STOPPED_PLANNING_WINDOWS:
-            return
-        slot = (
-            EPISODE_PLANNING_NEXT_SLOT
-            if self.task.get("resource_id") == EPISODE_PLANNING_SLOT
-            else EPISODE_PLANNING_SLOT
-        )
-        # 下一窗由正在执行的 worker 排入，worker 必然在线
-        await self.services.queue.enqueue_task(
-            project_name=str(self.task["project_name"]),
-            task_type=_TEXT_EPISODE_PLAN,
-            media_type="text",
-            resource_id=slot,
-            payload=dict(self.task.get("payload") or {}),
-            source=str(self.task.get("source") or "webui"),
-            user_id=str(self.task.get("user_id") or DEFAULT_USER_ID),
-            dependency_task_id=str(self.task["task_id"]),
-        )
-
-
 async def _execute_plan_episodes(
     request: ToolRequest[PlanEpisodesRequest],
     scope: ProjectScope,
     services: Services,
     *,
-    planner_cls: type[EpisodePlanner] = EpisodePlanner,
-    chain: _PlanningChain | None = None,
     gap: tuple[str, int] | None = None,
+    candidate_id: str | None = None,
 ) -> ToolOutcome[Any]:
-    if problem := await migration_gate(scope, services):
-        return ToolOutcome(problem=problem)
+    value = request.value
+    project_path = await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
     try:
-        planner = await planner_cls.create(
-            await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
-        )
-        if chain is None:
-            result = await planner.plan(instructions=request.value.instructions, gap=gap)
-        else:
-            result = await planner.plan(
-                instructions=request.value.instructions, on_more_to_plan=chain.queue_next_window, gap=gap
-            )
-    except TextOutputTruncatedError as exc:
-        return ToolOutcome(problem=truncation_problem(exc))
-    except NoAvailableProviderError as exc:
-        return ToolOutcome(problem=no_available_provider_problem(exc))
-    except ModelNotInCatalogError as exc:
-        return ToolOutcome(problem=model_not_in_catalog_problem(exc))
+        planner = await asyncio.to_thread(EpisodePlanner, project_path, revision=value.revision, episodes=value.episodes)
+        if candidate_id is not None:
+            candidate = await planner.plan_candidate(candidate_id)
+            return ToolOutcome(value={
+                "message": f"候选已规划 {candidate.total} 集",
+                "candidate_id": candidate_id,
+                "episodes": [asdict(item) for item in candidate.episodes],
+                "source_exhausted": candidate.source_exhausted,
+                "total_planned": candidate.total,
+            })
+        result = await planner.plan(instructions=value.instructions, gap=gap)
+    except PlanningWindowReady as ready:
+        return ToolOutcome(value={"message": "请 Agent 根据当前窗口规划各集并提交锚点。", "candidate_id": candidate_id, "window": ready.window})
     except NoCutPointError as exc:
-        return ToolOutcome(
-            problem=ToolProblem(
-                "episode_planning_no_cut_point",
-                str(exc),
-                action=GenerationAction.FIX_INPUT,
-                params={"source_file": exc.source_file, "offset": exc.offset},
-            )
-        )
+        return ToolOutcome(problem=ToolProblem("episode_planning_no_cut_point", str(exc), params={"source_file": exc.source_file, "offset": exc.offset}))
+    except PlanningConflictError as exc:
+        return ToolOutcome(problem=ToolProblem("episode_planning_conflict", str(exc)))
     except Exception as exc:
-        # 供应商调用失败等未预期异常与规划自身的失败同码，界面按用户语言显示通用失败，原因留在 detail 给 Agent
         return ToolOutcome(problem=ToolProblem("episode_planning_failed", str(exc) or type(exc).__name__))
-    finally:
-        if chain is not None:
-            _STOPPED_PLANNING_WINDOWS.discard(str(chain.task["task_id"]))
     project = await asyncio.to_thread(services.projects.load_project, scope.project_name)
     value = PlanEpisodesResult(
         message=_format_plan(result, project, gap=gap is not None),
@@ -3048,69 +3001,31 @@ async def plan_episodes(
     scope: ProjectScope,
     caller: CallerContext,
     services: Services,
-    *,
-    planner_cls: type[EpisodePlanner] = EpisodePlanner,
 ) -> ToolOutcome[Any]:
-    """规划一批：从规划起点读一个窗口，提交其中剧情弧完整的集。"""
-    if problem := await _plan_episodes_gate(scope, services):
+    """Claude Agent 两阶段分集：读窗口、提交锚点；后端不调用模型。"""
+    if caller.source != "embedded":
+        return ToolOutcome(problem=ToolProblem("episode_planning_refused", "请在剧灵 Claude Agent 中执行分集规划"))
+    value = request.value
+    if (value.revision is None) != (value.episodes is None):
+        return ToolOutcome(problem=ToolProblem("invalid_request", "提交时 revision 与 episodes 必须同时提供"))
+    if value.replan_from_episode is not None and (value.candidate_id or value.revision or value.gap):
+        return ToolOutcome(problem=ToolProblem("invalid_request", "创建候选时只指定起始集与附加指令"))
+    if value.candidate_id and value.gap:
+        return ToolOutcome(problem=ToolProblem("invalid_request", "候选与空段规划不能同时使用"))
+    problem = await migration_gate(scope, services) if value.candidate_id else await _plan_episodes_gate(scope, services)
+    if problem:
         return ToolOutcome(problem=problem)
-    gap = (
-        None
-        if request.value.gap is None
-        else (request.value.gap.source_file, request.value.gap.end)
-    )
-    if planner_cls is not EpisodePlanner:
-        return await _execute_plan_episodes(request, scope, services, planner_cls=planner_cls, gap=gap)
-    return await _submit_text_task(
-        task_type=_TEXT_EPISODE_PLAN,
-        operation="plan_episodes",
-        unit_id=EPISODE_PLANNING_SLOT,
-        payload=request.value.model_dump(mode="json"),
-        scope=scope,
-        caller=caller,
-        services=services,
-        conflict_resource_ids=EPISODE_PLANNING_SLOTS,
-    )
-
-
-async def start_episode_planning(
-    request: ToolRequest[PlanEpisodesRequest],
-    scope: ProjectScope,
-    caller: CallerContext,
-    services: Services,
-    *,
-    gap: tuple[str, int] | None = None,
-) -> ToolOutcome[Any]:
-    """「AI 规划分集」：从规划起点逐窗规划到整本源文结尾，每一窗是一个排队的文本任务。
-
-    已完成的窗口各自提交，停止（:func:`stop_episode_planning`）或某一窗失败后，已切出的集保留；再次调用
-    从账本推导的规划起点继续。附加指令随每一窗的任务载荷传递，不写进项目。
-
-    ``gap`` 是一段未切分原文的终点 ``(源文件, 偏移)``：「规划这段未切分的原文」只逐窗规划到这段原文的结尾，
-    新集按源文位置插入，不替换任何集。
-    """
-    if problem := await _plan_episodes_gate(scope, services):
-        return ToolOutcome(problem=problem)
-    payload: dict[str, Any] = {**request.value.model_dump(mode="json"), "continue_to_end": True}
-    if gap is not None:
-        payload["gap"] = {"source_file": gap[0], "end": gap[1]}
-    return await _submit_text_task(
-        task_type=_TEXT_EPISODE_PLAN,
-        operation="plan_episodes",
-        unit_id=EPISODE_PLANNING_SLOT,
-        payload=payload,
-        scope=scope,
-        caller=caller,
-        services=services,
-        conflict_resource_ids=EPISODE_PLANNING_SLOTS,
-    )
-
-
-class ReplanWindowResult(ToolMessage):
-    #: 本批追加的候选集数、候选的集数，以及候选是否已覆盖到整本源文结尾。
-    planned: int
-    total: int
-    complete: bool
+    if await episode_planning_active(scope, caller, services):
+        return ToolOutcome(problem=ToolProblem("generation_active_task_conflict", "仍有旧版分集任务，请等待或停止"))
+    candidate_id = value.candidate_id
+    if value.replan_from_episode is not None:
+        project_path = await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
+        try:
+            candidate_id = await _run_sync_transaction(create_replan_candidate, project_path, episode=value.replan_from_episode, instructions=value.instructions)
+        except ReplanError as exc:
+            return ToolOutcome(problem=_replan_refused(exc))
+    gap = (value.gap.source_file, value.gap.end) if value.gap else None
+    return await _execute_plan_episodes(request, scope, services, gap=gap, candidate_id=candidate_id)
 
 
 def _replan_refused(exc: ReplanError) -> ToolProblem:
@@ -3142,175 +3057,18 @@ async def start_episode_replan(
     episode: int,
     dry_run: bool = False,
 ) -> ToolOutcome[Any]:
-    """「从这一集开始重新规划」：登记一份候选，逐窗生成到整本源文结尾，每一窗是一个排队的文本任务。
-
-    候选写进项目，分集账本不动；附加指令随每一窗的任务载荷传递。``dry_run`` 时只返回重新规划的范围
-    （:class:`lib.episode.episode_replan.ReplanScope`），不登记候选。已有候选或分集规划在进行时拒绝。
-    """
+    """Web 只保留重新规划范围的预览。"""
+    if not dry_run:
+        return ToolOutcome(problem=ToolProblem("episode_planning_refused", "请在 Claude Agent 中生成新的分集方案"))
     if problem := await _plan_episodes_gate(scope, services):
         return ToolOutcome(problem=problem)
     project_path = await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
     try:
-        replan = await asyncio.to_thread(
+        return ToolOutcome(value=await asyncio.to_thread(
             lambda: replan_scope(project_path, services.projects.load_project(scope.project_name), episode)
-        )
+        ))
     except ReplanError as exc:
         return ToolOutcome(problem=_replan_refused(exc))
-    if dry_run:
-        return ToolOutcome(value=replan)
-    if active := await _active_planning_windows(scope, caller, services):
-        return ToolOutcome(
-            problem=ToolProblem(
-                "generation_active_task_conflict",
-                "generation_active_task_conflict",
-                action=GenerationAction.WAIT_FOR_TASK,
-                params={"task_id": active[0]["task_id"], "status": active[0]["status"]},
-            )
-        )
-    try:
-        candidate_id = await _run_sync_transaction(
-            create_replan_candidate, project_path, episode=episode, instructions=request.value.instructions
-        )
-    except ReplanError as exc:
-        return ToolOutcome(problem=_replan_refused(exc))
-    outcome = await _submit_replan_window(candidate_id, request.value.instructions, scope, caller, services)
-    if outcome.problem is not None:
-        # 首窗没能排进队列：候选还是空的，撤掉它，不留下挡住规划的空候选
-        with contextlib.suppress(ReplanError):
-            await _run_sync_transaction(discard_replan_candidate, project_path, candidate_id)
-    return outcome
-
-
-async def continue_episode_replan(
-    candidate_id: str, scope: ProjectScope, caller: CallerContext, services: Services
-) -> ToolOutcome[Any]:
-    """接着生成中途停止的候选：从候选的结尾逐窗生成到整本源文结尾，沿用发起时的附加指令。
-
-    候选已不在、已覆盖到结尾或已过时时拒绝；分集规划在进行时拒绝。候选本身挡住分集规划的准入，这里不走它。
-    """
-    if problem := await migration_gate(scope, services):
-        return ToolOutcome(problem=problem)
-    if active := await _active_planning_windows(scope, caller, services):
-        return ToolOutcome(
-            problem=ToolProblem(
-                "generation_active_task_conflict",
-                "generation_active_task_conflict",
-                action=GenerationAction.WAIT_FOR_TASK,
-                params={"task_id": active[0]["task_id"], "status": active[0]["status"]},
-            )
-        )
-    project_path = await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
-    try:
-        instructions = await _run_sync_transaction(resume_replan_candidate, project_path, candidate_id)
-    except ReplanError as exc:
-        return ToolOutcome(problem=_replan_refused(exc))
-    return await _submit_replan_window(candidate_id, instructions, scope, caller, services)
-
-
-async def _submit_replan_window(
-    candidate_id: str, instructions: str | None, scope: ProjectScope, caller: CallerContext, services: Services
-) -> ToolOutcome[Any]:
-    payload: dict[str, Any] = {
-        **PlanEpisodesRequest(instructions=instructions).model_dump(mode="json"),
-        "continue_to_end": True,
-        "replan": candidate_id,
-    }
-    return await _submit_text_task(
-        task_type=_TEXT_EPISODE_PLAN,
-        operation="plan_episodes",
-        unit_id=EPISODE_PLANNING_SLOT,
-        payload=payload,
-        scope=scope,
-        caller=caller,
-        services=services,
-        conflict_resource_ids=EPISODE_PLANNING_SLOTS,
-    )
-
-
-async def _execute_replan_window(
-    candidate_id: str,
-    instructions: object,
-    scope: ProjectScope,
-    services: Services,
-    *,
-    planner_cls: type[EpisodePlanner],
-    chain: _PlanningChain,
-) -> ToolOutcome[Any]:
-    """重新规划的一窗：从候选的结尾取窗口，产出的集追加到候选；还有原文待规划时排下一窗。
-
-    找不到切分点或出错时在候选上记下中断原因，已生成的部分保留。
-    """
-    if problem := await migration_gate(scope, services):
-        return ToolOutcome(problem=problem)
-    outcome = await _draft_replan_window(
-        candidate_id, instructions, scope, services, planner_cls=planner_cls, chain=chain
-    )
-    if outcome.problem is not None:
-        reason = "no_cut_point" if outcome.problem.code == "episode_planning_no_cut_point" else "failed"
-        await _run_sync_transaction(
-            lambda: record_replan_interruption(
-                services.projects.get_project_path(scope.project_name), candidate_id, reason
-            )
-        )
-    return outcome
-
-
-async def _draft_replan_window(
-    candidate_id: str,
-    instructions: object,
-    scope: ProjectScope,
-    services: Services,
-    *,
-    planner_cls: type[EpisodePlanner],
-    chain: _PlanningChain,
-) -> ToolOutcome[Any]:
-    planning_instructions = instructions if isinstance(instructions, str) else None
-    try:
-        planner = await planner_cls.create(
-            await asyncio.to_thread(services.projects.get_project_path, scope.project_name)
-        )
-        result: CandidatePlanResult = await planner.plan_candidate(
-            candidate_id, planning_instructions, on_more_to_plan=chain.queue_next_window
-        )
-    except TextOutputTruncatedError as exc:
-        return ToolOutcome(problem=truncation_problem(exc))
-    except NoAvailableProviderError as exc:
-        return ToolOutcome(problem=no_available_provider_problem(exc))
-    except ModelNotInCatalogError as exc:
-        return ToolOutcome(problem=model_not_in_catalog_problem(exc))
-    except NoCutPointError as exc:
-        return ToolOutcome(
-            problem=ToolProblem(
-                "episode_planning_no_cut_point",
-                str(exc),
-                action=GenerationAction.FIX_INPUT,
-                params={"source_file": exc.source_file, "offset": exc.offset},
-            )
-        )
-    except Exception as exc:
-        # 供应商调用失败等未预期异常与规划自身的失败同码，界面按用户语言显示通用失败，原因留在 detail 给 Agent
-        return ToolOutcome(problem=ToolProblem("episode_planning_failed", str(exc) or type(exc).__name__))
-    finally:
-        _STOPPED_PLANNING_WINDOWS.discard(str(chain.task["task_id"]))
-    done = "，已覆盖到整本源文结尾" if result.source_exhausted else ""
-    return ToolOutcome(
-        value=ReplanWindowResult(
-            message=f"新的分集方案追加了 {len(result.episodes)} 集，共 {result.total} 集{done}。",
-            planned=len(result.episodes),
-            total=result.total,
-            complete=result.source_exhausted,
-        )
-    )
-
-
-def _planning_gap(raw: object) -> tuple[str, int] | None:
-    """任务载荷里的空段终点；缺省或形状不对时按整本规划处理。"""
-    if not isinstance(raw, Mapping):
-        return None
-    source_file, end = raw.get("source_file"), raw.get("end")
-    if isinstance(source_file, str) and isinstance(end, int) and not isinstance(end, bool):
-        return source_file, end
-    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3344,7 +3102,6 @@ async def stop_episode_planning(
                 cancelled.append(task_id)
                 continue
         running.append(task_id)
-        _STOPPED_PLANNING_WINDOWS.add(task_id)
     return StopEpisodePlanningResult(cancelled=cancelled, running=running)
 
 
@@ -3363,7 +3120,6 @@ def _text_result_payload(value: TextGenerationResult) -> dict[str, Any]:
 async def execute_queued_text_task(
     task: dict[str, Any],
     *,
-    planner_cls: type[EpisodePlanner] = EpisodePlanner,
     services: Services | None = None,
 ) -> dict[str, Any]:
     """Execute one durable text task through the same host-independent handlers.
@@ -3380,24 +3136,9 @@ async def execute_queued_text_task(
     task_type = task["task_type"]
     if task_type == TEXT_DRAFT_REPAIR_TASK_TYPE:
         outcome = await _execute_draft_repair(RepairDraftRequest.model_validate(payload), scope, services)
-    elif task_type == _TEXT_EPISODE_PLAN and isinstance(payload.get("replan"), str):
-        outcome = await _execute_replan_window(
-            str(payload["replan"]),
-            payload.get("instructions"),
-            scope,
-            services,
-            planner_cls=planner_cls,
-            chain=_PlanningChain(task=task, services=services),
-        )
     elif task_type == _TEXT_EPISODE_PLAN:
-        outcome = await _execute_plan_episodes(
-            ToolRequest(PlanEpisodesRequest(instructions=payload.get("instructions"))),
-            scope,
-            services,
-            planner_cls=planner_cls,
-            chain=_PlanningChain(task=task, services=services) if payload.get("continue_to_end") else None,
-            gap=_planning_gap(payload.get("gap")),
-        )
+        # 升级前遗留任务不再触发后端模型，也不修改已完成的账本。
+        raise RuntimeError("分集规划已迁移至 Claude Agent，请从当前分集进度继续")
     else:
         request = TextGenerationRequest(
             episode=payload["episode"],

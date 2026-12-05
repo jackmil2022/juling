@@ -54,6 +54,7 @@ export interface ProjectChange {
     | "task_succeeded"
     | "task_failed"
     | "task_cancelled"
+    | "task_execution_updated"
     | "recorded";
   entity_id: string;
   /** 后端按默认语言渲染的条目标签，只作日志与旧发布方兜底；界面文案以 label_key 为准。 */

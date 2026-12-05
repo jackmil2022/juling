@@ -63,8 +63,8 @@ export function segmentWorkBlocks(blocks: ContentBlock[]): BlockSegment[] {
 
 /** tool_use 块的状态：有结果即结束，会话终结仍无结果时是已停止，避免运行状态悬挂。 */
 export function toolStatus(block: ContentBlock, sessionDone: boolean): WorkStatus {
-  if (block.is_error) return "error";
-  if (block.result !== undefined) return "ok";
+  if (block.is_error || block.execution?.status === "failed") return "error";
+  if (block.result !== undefined || block.execution?.status === "completed") return "ok";
   return sessionDone ? "stopped" : "running";
 }
 

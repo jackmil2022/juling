@@ -4,6 +4,7 @@ import { cn } from "cn";
 
 import type { TaskItem } from "@/types";
 import { TruncatedText } from "@/components/shared/TruncatedText";
+import { TaskExecutionDetails } from "@/components/shared/TaskExecutionTimeline";
 import { Button } from "@/components/ui/button";
 import { useNowTick } from "@/hooks/useNowTick";
 import { TargetLabel } from "./RecordRow";
@@ -77,6 +78,7 @@ export function UsageActiveRow({
           <TruncatedText text={`${providerLabel(view.provider)} · ${view.model ?? t("usage_model_unresolved")}`} />
           <span className="ml-auto max-w-1/2 shrink-0 truncate">{statusText}</span>
         </div>
+        {task && <TaskExecutionDetails taskId={task.task_id} />}
       </div>
     </div>
   );

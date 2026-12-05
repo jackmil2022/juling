@@ -1,13 +1,16 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { executionDuration } from "@/components/shared/TaskExecutionTimeline";
 import { useAssistantStore } from "@/stores/assistant-store";
 import { useProjectsStore } from "@/stores/projects-store";
+import type { ContentBlock } from "@/types";
 import { TERMINAL_SESSION_STATUSES } from "./utils";
 import { toolLabel, type EpisodeRefs, type WorkLabel, type WorkStatus } from "./work-label";
+import { ExecutionView } from "./execution-view";
 
 // ---------------------------------------------------------------------------
 // WorkRow – 工具调用、子智能体、Skill、后台任务共用的单行工序：图标、名称、一句摘要、
@@ -35,11 +38,18 @@ interface WorkRowProps {
   name: string;
   summary?: string;
   status: WorkStatus;
+  execution?: ContentBlock["execution"];
   /** 展开后的详情；没有时整行不可展开。 */
   children?: ReactNode;
 }
 
-export function WorkRow({ icon: Icon, name, summary, status, children }: WorkRowProps) {
+export function WorkRow({ icon: Icon, name, summary, status, execution, children }: WorkRowProps) {
+  const { t } = useTranslation("dashboard");
+  const showExecution = useContext(ExecutionView);
+  const duration = showExecution && executionDuration(execution?.startedAt, execution?.finishedAt);
+  const statusLabel = {
+    running: "work_status_running", ok: "completed_status", error: "work_status_failed", stopped: "work_status_stopped",
+  }[status];
   const failed = status === "error";
   // 按钮里的图标尺寸由 Button 统一；不可展开的行没有 Button，图标自己定尺寸
   const iconSize = children ? undefined : "size-3 shrink-0";
@@ -51,6 +61,7 @@ export function WorkRow({ icon: Icon, name, summary, status, children }: WorkRow
       </span>
       {summary && <span className="min-w-0 truncate font-normal">{summary}</span>}
       <WorkStatusMark status={status} iconSize={iconSize} />
+      {showExecution && <span className="shrink-0 tabular-nums">{duration ? `${t(statusLabel)} · ${duration}` : t(statusLabel)}</span>}
     </>
   );
 
@@ -63,7 +74,7 @@ export function WorkRow({ icon: Icon, name, summary, status, children }: WorkRow
   }
 
   return (
-    <Collapsible render={<div className="min-w-0 text-muted-foreground" />}>
+    <Collapsible key={String(showExecution)} defaultOpen={showExecution} render={<div className="min-w-0 text-muted-foreground" />}>
       <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="-ml-2 max-w-full" />}>
         {head}
         <ChevronRight data-icon="inline-end" aria-hidden className="transition-transform group-aria-expanded/button:rotate-90" />

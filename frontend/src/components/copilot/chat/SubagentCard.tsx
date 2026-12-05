@@ -15,7 +15,7 @@ import { SUBAGENT_ICON, segmentWorkBlocks, type WorkStatus } from "./work-label"
 
 function deriveStatus(block: ContentBlock, sessionDone: boolean): WorkStatus {
   const task = block.task_info;
-  if (task?.task_status === "failed" || block.is_error) return "error";
+  if (task?.task_status === "failed" || block.is_error || block.execution?.status === "failed") return "error";
   if (task?.task_status === "completed" || block.result !== undefined) return "ok";
   // 缺锚点子智能体的推断终态：子时间线停在工具调用中途
   if (task?.task_status === "stopped") return "stopped";
@@ -53,7 +53,7 @@ export function SubagentCard({ block }: { block: ContentBlock }) {
     .join(" · ");
 
   return (
-    <WorkRow icon={SUBAGENT_ICON} name={t("subagent_card_label")} summary={summary} status={status}>
+    <WorkRow icon={SUBAGENT_ICON} name={t("subagent_card_label")} summary={summary} status={status} execution={block.execution}>
       {(subBlocks.length > 0 || conclusion) && (
         <>
           {subBlocks.length > 0 && <SubTimeline blocks={subBlocks} announced={announced} />}

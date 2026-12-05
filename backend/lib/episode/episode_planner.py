@@ -1,44 +1,19 @@
-"""分集规划服务：读源文窗口 → 调项目配置的文本模型 → 写分集账本并派生集文件。
-
-plan() 从账本推导的规划起点（按源文位置排在最后的切出集的结尾，见
-:func:`lib.episode.episode_sources.planning_start`）起取一个源文窗口，由文本模型一次规划出窗口内所有
-剧情弧完整的集（标题/钩子/切分锚点；drama 另含分集大纲），schema 强约束 + 锚点存在性/唯一性/连续性
-机械校验，失败自动重试并附上一轮失败原因。整本源文的文件先后取项目登记的清单顺序。自带原文与无原文的
-集不占用整本源文，也不挡规划；新切出的集紧接在最后一个切出集之后。若没有切出集，先排在重置后保留的
-stale 无原文集之前；否则排在末尾。
-窗口内找不到剧情弧完整的切分点时，模型返回空列表，这一批以 :class:`NoCutPointError` 报错。
-
-写入阶段在同一把项目锁内完成：写账本 + 写本批新集的集文件（其他集的集文件不动）+ 清理余文文件 + 同步源文
-快照。重新规划的候选由 :meth:`EpisodePlanner.plan_candidate` 逐窗生成，写进候选而不写账本（见
-:mod:`lib.episode.episode_replan`）。窗口固定取
-:data:`PLANNING_WINDOW_CHARS`，每批集数由文本模型实际生效的输出上限推导（见 :func:`episodes_per_batch`），
-二者都不是创作者参数，项目设置不能覆盖（见 docs/adr/0032、0044）。新提交的集 ID 若在磁盘上已有下游产物
-（历史残留），标 stale 而非直接覆盖状态，产物不删除。
-"""
+"""分集窗口与事务提交。Claude Agent 选择锚点，后端校验并维护账本。"""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import statistics
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from lib.backends.providers import CallPurpose
-from lib.backends.text_backends.base import (
-    DEFAULT_MAX_OUTPUT_TOKENS,
-    StructuredOutputExhaustedError,
-    TextGenerationRequest,
-    TextOutputTruncatedError,
-    TextTaskType,
-    truncate_for_log,
-)
-from lib.backends.text_generator import TextGenerator
 from lib.episode.episode_excerpts import edge_sentences
 from lib.episode.episode_ids import allocate_episode_ids, episode_id_high_water
 from lib.episode.episode_ledger import (
@@ -57,6 +32,8 @@ from lib.episode.episode_paths import episode_script_relpath, episode_source_pat
 from lib.episode.episode_replan import (
     ReplanError,
     candidate_cursor,
+    candidate_staleness,
+    ledger_layout_revision,
     candidate_episodes,
     candidate_start,
     replan_candidate,
@@ -79,10 +56,10 @@ from lib.episode.episode_sources import (
 )
 from lib.episode.episode_target_volume import EpisodeTargetVolume, resolve_episode_target_volume
 from lib.episode.source_kinds import DEFAULT_SOURCE_KIND, whole_source_file_kind
+from lib.generation.task_execution import report_stage
 from lib.infra.async_thread import run_sync_transaction
 from lib.infra.path_safety import PathTraversalError, safe_join
 from lib.infra.text_metrics import count_reading_units, reading_unit_noun
-from lib.infra.text_utils import strip_json_code_fences
 from lib.project.project_manager import ProjectManager
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.script import script_review
@@ -107,16 +84,6 @@ def _episode_plan_insert_index(episodes: list[Any]) -> int:
         ):
             return index
     return len(episodes)
-
-# 每集在结构化输出里占用的 token 估算（标题、钩子、锚点；剧情演绎另含故事节点与下集预告语），
-# 按偏大口径取值；剧情演绎实际约 250–450 token
-_EPISODE_OUTPUT_TOKENS = {"drama": 500, "narration": 200}
-
-# 输出上限里留给分集条目的比例：推理型模型的思考 token 与 JSON 包装也计入同一上限
-_OUTPUT_SAFETY_FACTOR = 0.5
-
-# LLM 输出未通过 schema / 机械校验时的总尝试次数（含首次）
-_MAX_PLAN_ATTEMPTS = 3
 
 # 注入 prompt 的已规划上下文条数上限（保持续写连贯，不膨胀 prompt）
 _CONTEXT_EPISODES_LIMIT = 5
@@ -146,24 +113,12 @@ class NoCutPointError(EpisodePlanningError):
         )
 
 
-class PlanningOutputTruncatedError(EpisodePlanningError, TextOutputTruncatedError):
-    """分集规划中文本模型的输出被截断：同时是规划失败与 :class:`TextOutputTruncatedError`，字段沿用后者。"""
+class PlanningWindowReady(Exception):
+    """读取阶段返回窗口。"""
 
-    def __init__(self, cause: TextOutputTruncatedError):
-        TextOutputTruncatedError.__init__(
-            self,
-            provider=cause.provider,
-            model=cause.model,
-            output_tokens=cause.output_tokens,
-            provider_id=cause.provider_id,
-            custom_model=cause.custom_model,
-        )
-
-
-def episodes_per_batch(max_output_tokens: int, content_mode: str) -> int:
-    """每批最多规划的集数 = 实际生效的输出上限 × 安全系数 ÷ 每集输出估算，至少 1 集。"""
-    estimate = _EPISODE_OUTPUT_TOKENS["drama" if content_mode == "drama" else "narration"]
-    return max(1, int(max_output_tokens * _OUTPUT_SAFETY_FACTOR) // estimate)
+    def __init__(self, window: dict[str, Any]):
+        self.window = window
+        super().__init__("分集窗口已准备")
 
 
 @dataclass
@@ -514,32 +469,22 @@ def _missing_source_range_error(nums: list[int]) -> EpisodePlanningError:
 
 
 class EpisodePlanner:
-    """分集规划器。``generator`` 为 None 时仅可构造，调用 plan() 会报错。
-
-    ``window_chars`` 只供测试缩小窗口，生产调用一律取 :data:`PLANNING_WINDOW_CHARS`。
-    """
+    """读取当前窗口，或校验 Agent 提交的锚点并事务写入。"""
 
     def __init__(
         self,
         project_path: str | Path,
-        generator: TextGenerator | None = None,
         *,
-        max_attempts: int = _MAX_PLAN_ATTEMPTS,
+        revision: str | None = None,
+        episodes: list[dict[str, Any]] | None = None,
         window_chars: int = PLANNING_WINDOW_CHARS,
     ):
         self.project_path = Path(project_path)
         self.project_name = self.project_path.name
-        self.generator = generator
-        self.max_attempts = max_attempts
+        self.revision = revision
+        self.episodes = episodes
         self.window_chars = window_chars
         self.pm = ProjectManager.for_project_dir(self.project_path)
-
-    @classmethod
-    async def create(cls, project_path: str | Path) -> EpisodePlanner:
-        """异步工厂：按项目配置创建文本后端（与剧本生成同一条 SCRIPT 任务配置链）。"""
-        project_name = Path(project_path).name
-        generator = await TextGenerator.create(TextTaskType.SCRIPT, project_name, purpose=CallPurpose.EPISODE_PLANNING)
-        return await asyncio.to_thread(cls, project_path, generator)
 
     # ---------------------------------------------------------------- plan
 
@@ -547,17 +492,12 @@ class EpisodePlanner:
         self,
         instructions: str | None = None,
         *,
-        on_more_to_plan: Callable[[], Awaitable[None]] | None = None,
         gap: tuple[str, int] | None = None,
     ) -> PlanResult:
         """规划下一批集：从账本推导的规划起点取窗口，产出剧情弧完整的集并提交账本。
 
         当前源文件已无剩余有效内容时按整本源文清单的顺序推进到下一个文件；
         ``source_exhausted=True`` 表示全部源文件都已规划完毕。
-
-        ``on_more_to_plan`` 在本批之后整本源文还有待规划的原文时调用一次：窗口不含整本源文的结尾时，
-        在请求模型之前调用；含结尾时，在模型给出的本批没有规划到结尾（如被每批集数上限截断）时调用。
-        源文已全部规划完毕、或本批报错时不调用。
 
         ``gap`` 是一段未切分原文的终点 ``(源文件, 偏移)``：只规划以它为终点的那段未切分原文（删除切出集等留下的空段），
         起点是同一文件里前面最近的切出集的结尾，终点之后不再规划；新集按源文位置插入，不替换任何集。
@@ -578,6 +518,8 @@ class EpisodePlanner:
 
         def snapshot() -> tuple[dict, list[SourceDoc], dict[str, str]]:
             project = self.pm.load_project(self.project_name)
+            if replan_candidate(project) is not None:
+                raise PlanningConflictError("请先处理新的分集方案")
             self._check_source_ranges(project)
             sources = discover_sources(self.project_path, project)
             self._check_source_fingerprints(project, sources=sources)
@@ -586,6 +528,7 @@ class EpisodePlanner:
         # 提交时复核的基线只留指纹摘要，不为暂不参与本批规划的源文件常驻其全文：
         # discover_sources 已读入整本源文全部文件的原文用于计算这批指纹，本函数下方
         # 显式释放该列表，避免大型多源项目在跨模型调用的等待期间叠加持有整套原文
+        report_stage("reading_source")
         project, pre_call_sources, used_fingerprints = await asyncio.to_thread(snapshot)
         source_order = [doc.rel_path for doc in pre_call_sources]
 
@@ -603,6 +546,8 @@ class EpisodePlanner:
         while not text[start:limit].strip():
             next_rel = None if gap is not None else _next_source_rel(source_order, source_rel)
             if next_rel is None:
+                if self.revision is not None:
+                    raise PlanningConflictError("分集窗口已变化，请重新读取窗口")
                 project = await self._backfill_source_fingerprints_if_missing(
                     project,
                     used_fingerprints=used_fingerprints,
@@ -639,14 +584,15 @@ class EpisodePlanner:
             reaches_end=gap is not None or _next_source_rel(source_order, source_rel) is None,
             followed_by_episode=gap is not None,
         )
-        drafts, ends = await self._draft_window(
+        drafts, ends = await asyncio.to_thread(
+            self._draft_window,
             project,
             window,
+            fingerprints=used_fingerprints,
             context_entries=context_entries,
             instructions=planning_instructions,
             planned_count=_count_planned_episodes(project),
             later_units=later_units,
-            on_more_to_plan=on_more_to_plan,
         )
         language = _language_of(project)
         window_is_final = window.is_final(self.window_chars)
@@ -660,6 +606,8 @@ class EpisodePlanner:
         def _commit(p: dict) -> None:
             # 锁内复核：模型调用期间账本与源文件都可能被并发改动（新登记的旧拆分存量集、外部改动的
             # 源文），与锁外预检查同一套逃生口，复用同一错误提示——重试只会再次命中同一比对，须先重置
+            if replan_candidate(p) is not None or ledger_layout_revision(p) != ledger_layout_revision(project):
+                raise PlanningConflictError("分集账本已变化，请重新读取窗口")
             self._check_source_ranges(p)
             current_sources = discover_sources(self.project_path, p)
             self._check_source_fingerprints(p, sources=current_sources)
@@ -672,9 +620,11 @@ class EpisodePlanner:
             # 文件都基于本次调用读入的 used_fingerprints，故直接比指纹堵住补记路径裸露的窗口——
             # 本次调用读入的任一源文若在模型调用期间被改动，同样会被这里拦下
             current_fingerprints = compute_source_fingerprints(current_sources)
-            changed = sorted(rel for rel, fp in used_fingerprints.items() if current_fingerprints.get(rel) != fp)
+            changed = sorted(rel for rel in used_fingerprints.keys() | current_fingerprints.keys() if current_fingerprints.get(rel) != used_fingerprints.get(rel))
             if changed:
                 raise _source_changed_error(changed)
+            if [doc.rel_path for doc in current_sources] != source_order:
+                raise PlanningConflictError("源文件登记顺序已变化，请重新读取窗口")
             episodes_list = [e for e in (p.get("episodes") or []) if e is not None]
             # 新集一律分配历史最高号之后的集 ID，紧接在最后一个切出集之后；全量重置后没有切出集时，
             # 先插到已制作、因重置退役的 stale 无原文集之前，避免旧集占住新方案的开头。
@@ -737,6 +687,7 @@ class EpisodePlanner:
             return tuple(sorted(formal_paths))
 
         formal_paths = await asyncio.to_thread(protected_paths)
+        report_stage("writing")
         final_project = await self._update_project(_commit, formal_paths=formal_paths)
         exhausted = bool(committed["exhausted"])
         return PlanResult(
@@ -756,14 +707,12 @@ class EpisodePlanner:
         self,
         candidate_id: str,
         instructions: str | None = None,
-        *,
-        on_more_to_plan: Callable[[], Awaitable[None]] | None = None,
     ) -> CandidatePlanResult:
         """为重新规划的候选生成下一批集：从候选的结尾取窗口，产出的集追加到候选，分集账本不动。
 
         候选见 :mod:`lib.episode.episode_replan`。候选不在了（已放弃或已采纳）、被并发追加过，或整本源文在
         候选生成后有改动时拒绝。账本里旧拆分流程的存量集与已记录的源文指纹不挡候选生成：这两种情况下候选从
-        整本源文开头起。``on_more_to_plan`` 与 :meth:`plan` 同义；候选已覆盖到整本源文结尾时标记候选完成。
+        整本源文开头起。候选已覆盖到整本源文结尾时标记候选完成。
         """
         planning_instructions = (instructions or "").strip() or None
 
@@ -771,10 +720,14 @@ class EpisodePlanner:
             project = self.pm.load_project(self.project_name)
             candidate = _require_candidate(project, candidate_id)
             sources = discover_sources(self.project_path, project)
+            if candidate.get("complete") or candidate_staleness(project, candidate, sources):
+                raise PlanningConflictError("候选已完成或过时，请重新检查分集方案")
             _check_candidate_sources(candidate, sources)
             return project, candidate, sources, compute_source_fingerprints(sources)
 
+        report_stage("reading_source")
         project, candidate, sources, fingerprints = await asyncio.to_thread(snapshot)
+        planning_instructions = candidate.get("instructions")
         cursor = _candidate_cursor(candidate)
         source_order = [doc.rel_path for doc in sources]
         source_rel, start = cursor
@@ -784,6 +737,8 @@ class EpisodePlanner:
         while not text[start:].strip():
             next_rel = _next_source_rel(source_order, source_rel)
             if next_rel is None:
+                if self.revision is not None:
+                    raise PlanningConflictError("候选窗口已变化，请重新读取窗口")
                 total = await self._commit_candidate(
                     candidate_id, cursor, entries=[], complete=True, fingerprints=fingerprints
                 )
@@ -811,14 +766,16 @@ class EpisodePlanner:
             limit=len(text),
             reaches_end=_next_source_rel(source_order, source_rel) is None,
         )
-        drafts, ends = await self._draft_window(
+        drafts, ends = await asyncio.to_thread(
+            self._draft_window,
             project,
             window,
+            fingerprints=fingerprints,
+            candidate_id=candidate_id,
             context_entries=numbered[-_CONTEXT_EPISODES_LIMIT:],
             instructions=planning_instructions,
             planned_count=len(numbered),
             later_units=later_units,
-            on_more_to_plan=on_more_to_plan,
         )
         entries: list[dict[str, Any]] = []
         summaries: list[CandidateEpisodeSummary] = []
@@ -860,173 +817,90 @@ class EpisodePlanner:
             locked = _require_candidate(p, candidate_id)
             if _candidate_cursor(locked) != cursor:
                 raise PlanningConflictError("新的分集方案在生成期间被并发追加，本批结果作废")
-            current = compute_source_fingerprints(discover_sources(self.project_path, p))
+            docs = discover_sources(self.project_path, p)
+            if locked.get("complete") or candidate_staleness(p, locked, docs):
+                raise PlanningConflictError("候选已过时，请重新检查分集方案")
+            current = compute_source_fingerprints(docs)
             if locked.get("source_fingerprints") != current or current != dict(fingerprints):
                 raise _candidate_source_changed_error()
             locked["episodes"] = [*candidate_episodes(locked), *entries]
             locked["complete"] = complete
+            locked.pop("interrupted", None)
             committed["total"] = len(locked["episodes"])
 
+        report_stage("writing")
         await self._update_project(_commit)
         return committed["total"]
 
-    async def _draft_window(
+    def _draft_window(
         self,
         project: Mapping[str, Any],
         window: _Window,
         *,
+        fingerprints: Mapping[str, str],
         context_entries: list[dict[str, Any]],
         instructions: str | None,
         planned_count: int,
         later_units: int,
-        on_more_to_plan: Callable[[], Awaitable[None]] | None,
+        candidate_id: str | None = None,
     ) -> tuple[list[NarrationEpisodeDraft], list[int]]:
-        """取窗口、请求模型并校验，返回本批的集草稿与各集在窗口内的结尾偏移。
-
-        窗口内找不到剧情弧完整的切分点时抛 :class:`NoCutPointError`。``on_more_to_plan`` 的调用时机见 :meth:`plan`。
-        """
-        if self.generator is None:
-            raise RuntimeError("TextGenerator 未初始化，请使用 EpisodePlanner.create() 工厂方法")
         content_mode = "drama" if project.get("content_mode") == "drama" else "narration"
-        max_episodes = episodes_per_batch(self.generator.max_output_tokens, content_mode)
-        window_end = window.end(self.window_chars)
-        window_text = window.text[window.start : window_end]
-        window_is_final = window_end >= window.limit
-        window_reaches_end = window_is_final and window.reaches_end
-        if on_more_to_plan is not None and not window_reaches_end:
-            await on_more_to_plan()
-        draft_model: type[NarrationPlanDraft | DramaPlanDraft] = (
-            DramaPlanDraft if content_mode == "drama" else NarrationPlanDraft
-        )
+        end = window.end(self.window_chars)
+        text = window.text[window.start:end]
+        final = end >= window.limit
+        model = DramaPlanDraft if content_mode == "drama" else NarrationPlanDraft
         language = _language_of(project)
-        # 全局进度仅在有 instructions 时算、仅在有 instructions 时注入 prompt：
-        # 无指令路径的 prompt 必须逐字保持不变：分批规划要求同一批次内的无附加指令路径行为可复现，
-        # 注入全局进度会改写 prompt，因此只在有 instructions 时才计算并注入。
-        progress: _PlanningProgress | None = None
-        if instructions:
-            progress = _PlanningProgress(
-                planned_count=planned_count,
-                remaining_units=count_reading_units(window.text[window.start : window.limit], language) + later_units,
-                window_units=count_reading_units(window_text, language),
-            )
-
-        # 窗口只取一个文件里的原文，一个窗口内只有一种源文件类型
-        source_kind = whole_source_file_kind(project, window.source_rel) or DEFAULT_SOURCE_KIND
-
-        def _prompt(failure: list[str] | None) -> str:
-            return _build_planning_prompt(
-                project=project,
-                source_kind=source_kind,
-                window=window_text,
-                window_is_final=window_is_final,
-                followed_by_episode=window.followed_by_episode and window_is_final,
-                max_episodes=max_episodes,
-                content_mode=content_mode,
-                context_entries=context_entries,
-                instructions=instructions,
-                progress=progress,
-                failure=failure,
-            )
-
-        drafts, ends = await self._request_validated_drafts(
-            draft_model,
-            _prompt,
-            window_text,
-            snap_whitespace_tail=window_is_final,
-            max_episodes=max_episodes,
+        progress = _PlanningProgress(
+            planned_count=planned_count,
+            remaining_units=count_reading_units(window.text[window.start:window.limit], language) + later_units,
+            window_units=count_reading_units(text, language),
+        ) if instructions else None
+        prompt = _build_planning_prompt(
+            project=project,
+            source_kind=whole_source_file_kind(project, window.source_rel) or DEFAULT_SOURCE_KIND,
+            window=text,
+            window_is_final=final,
+            followed_by_episode=window.followed_by_episode and final,
+            max_episodes=None,
+            content_mode=content_mode,
+            context_entries=context_entries,
+            instructions=instructions,
+            progress=progress,
+            failure=None,
         )
+        # 读取版本绑定源文、账本、候选和规划设置。
+        stamp = json.dumps(
+            [self.project_name, window.source_rel, window.start, window.limit, end,
+             list(fingerprints.items()), ledger_layout_revision(project), episode_id_high_water(project),
+             candidate_id, replan_candidate(project), prompt],
+            ensure_ascii=False, sort_keys=True, default=str,
+        )
+        revision = hashlib.sha256(stamp.encode("utf-8")).hexdigest()
+        if self.revision is None:
+            raise PlanningWindowReady({
+                "revision": revision,
+                "source_file": window.source_rel,
+                "start": window.start,
+                "end": end,
+                "candidate_id": candidate_id,
+                "instructions": instructions,
+                "content_mode": content_mode,
+                "prompt": prompt,
+            })
+        if self.revision != revision:
+            raise PlanningConflictError("分集窗口或配置已变化，请重新读取窗口")
+        report_stage("validating")
+        try:
+            drafts = list(model.model_validate({"episodes": self.episodes}).episodes)
+        except ValidationError as exc:
+            raise EpisodePlanningError(str(exc)) from exc
         if not drafts:
             raise NoCutPointError(source_file=window.source_rel, offset=window.start)
-        if on_more_to_plan is not None and window_reaches_end and window_text[ends[-1] :].strip():
-            await on_more_to_plan()
+        try:
+            ends = _resolve_boundaries(text, drafts, snap_whitespace_tail=final)
+        except _DraftRejected as exc:
+            raise EpisodePlanningError(str(exc)) from exc
         return drafts, ends
-
-    # ------------------------------------------------------------- helpers
-
-    async def _request_validated_drafts(
-        self,
-        draft_model: type[NarrationPlanDraft | DramaPlanDraft],
-        prompt_builder: Callable[[list[str] | None], str],
-        window: str,
-        *,
-        snap_whitespace_tail: bool,
-        max_episodes: int | None,
-    ) -> tuple[list[NarrationEpisodeDraft], list[int]]:
-        """LLM 调用 + schema/机械校验循环；重试 prompt 附上一轮失败原因，包括空分集结果。
-
-        结构化输出被输出上限截断时 :class:`TextOutputTruncatedError` 直接短路本循环——
-        重发同一份必然再截断的请求没有意义；转为 :class:`PlanningOutputTruncatedError` 冒泡，
-        带出出路所需的模型信息（见 docs/adr/0044）。
-
-        后端结构化输出降级链耗尽的 :class:`StructuredOutputExhaustedError` 同样短路本循环，
-        转为 :class:`EpisodePlanningError`，让 Agent 拿到「供应商结构化输出能力不足」的可读
-        话术而非后端内部异常原文。
-        """
-        if self.generator is None:
-            raise RuntimeError("TextGenerator 未初始化，请使用 EpisodePlanner.create() 工厂方法")
-        failure: list[str] | None = None
-        empty_results = 0
-        for attempt in range(1, self.max_attempts + 1):
-            try:
-                result = await self.generator.generate(
-                    TextGenerationRequest(
-                        prompt=prompt_builder(failure),
-                        response_schema=draft_model,
-                        max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
-                    ),
-                    project_name=self.project_name,
-                )
-            except TextOutputTruncatedError as exc:
-                raise PlanningOutputTruncatedError(exc) from exc
-            except StructuredOutputExhaustedError as exc:
-                # 后端的降级链已把各档与档内重试都走完，本层再重试只是重复同一条必败路径。
-                raise EpisodePlanningError(str(exc)) from exc
-            try:
-                draft = self._parse_draft(result.text, draft_model)
-                drafts: list[NarrationEpisodeDraft] = list(draft.episodes)
-                if not drafts:
-                    empty_results += 1
-                    failure = [
-                        "上一轮返回了空 episodes，尚未生成任何新集。请重新检查整个窗口，按剧情弧完整、连续且不重叠的规则寻找可行的自然切分点；"
-                        "不要因为目标集数不确定或首选边界不理想就返回空列表。只有确实不存在任何完整剧情弧边界时才返回空列表。"
-                    ]
-                    logger.warning("分集规划第 %d/%d 次尝试未返回任何新集", attempt, self.max_attempts)
-                    continue
-                if max_episodes is not None and len(drafts) > max_episodes:
-                    logger.warning(
-                        "规划输出 %d 集超过每批上限 %d，截断保留前 %d 集（其余留给下一批）",
-                        len(drafts),
-                        max_episodes,
-                        max_episodes,
-                    )
-                    drafts = drafts[:max_episodes]
-                ends = _resolve_boundaries(window, drafts, snap_whitespace_tail=snap_whitespace_tail)
-                return drafts, ends
-            except _DraftRejected as exc:
-                failure = exc.reasons
-                logger.warning("分集规划第 %d/%d 次尝试未通过校验：%s", attempt, self.max_attempts, exc)
-        if empty_results == self.max_attempts:
-            return [], []
-        raise EpisodePlanningError(
-            f"分集规划连续 {self.max_attempts} 次未通过校验，最后一轮原因：{'; '.join(failure or [])}"
-        )
-
-    @staticmethod
-    def _parse_draft(
-        response_text: str, draft_model: type[NarrationPlanDraft | DramaPlanDraft]
-    ) -> NarrationPlanDraft | DramaPlanDraft:
-        text = strip_json_code_fences(response_text)
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            logger.warning("分集规划输出不是合法 JSON（%s）；模型原始输出：%s", exc, truncate_for_log(response_text))
-            raise _DraftRejected([f"输出不是合法 JSON：{exc}"]) from exc
-        try:
-            return draft_model.model_validate(data)
-        except ValidationError as exc:
-            issues = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:5])
-            logger.warning("分集规划输出不符合 schema（%s）；模型原始输出：%s", issues, truncate_for_log(response_text))
-            raise _DraftRejected([f"输出不符合 schema：{issues}"]) from exc
 
     @staticmethod
     def _effective_start(project: Mapping[str, Any], sources: list[SourceDoc]) -> tuple[str, int]:
@@ -1339,7 +1213,7 @@ def _build_planning_prompt(
     failure: list[str] | None,
     progress: _PlanningProgress | None = None,
 ) -> str:
-    """规划 prompt。仅面向文本模型，不做 i18n。
+    """为当前 Claude Agent 渲染分集上下文，不做 i18n。
 
     ``instructions`` 为空时不注入附加指令分节，prompt 与无附加指令时逐字一致。``progress``
     非 None 时注入「全局进度」分节（调用方只在 instructions 非空时传入）。

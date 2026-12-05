@@ -33,6 +33,7 @@ from lib.backends.http_status_errors import (
     provider_rejected_error,
     redacted_status_error,
 )
+from lib.generation.task_execution import report_stage
 from lib.infra.async_thread import run_noninterruptible_async
 from lib.infra.logging_utils import redact_diagnostic_text, sanitize_diagnostic_payload
 from lib.infra.mp4_faststart import FASTSTART_SUFFIXES, ensure_faststart
@@ -122,6 +123,7 @@ async def persist_provider_job_id(
     """
     try:
         await _persist_with_retry(task_id, job_id, endpoint, base_url)
+        report_stage("waiting_provider")
         logger.info("provider_job_id 已持久化 task_id=%s provider=%s job_id=%s", task_id, provider, job_id)
     except Exception as exc:
         logger.error(
@@ -419,6 +421,7 @@ async def poll_with_retry[T](
         clock: 单调计时与异步等待 seam；未传时按 ``resolve_clock`` 取当前上下文绑定的时钟，
             生产默认是系统时钟。
     """
+    report_stage("waiting_provider")
     active_clock = resolve_clock(clock)
     start = active_clock.monotonic()
     prefix = f"{label} " if label else ""
@@ -771,6 +774,8 @@ async def stream_to_file(
     只落原样字节，不做 faststart：本函数在 :func:`with_artifact_retry` 的墙钟预算之内运行，
     视频的重封装由调用方在重试返回之后经 :func:`faststart_video_artifact` 进行。
     """
+
+    report_stage("downloading")
 
     async def _write(resp: httpx.Response) -> None:
         if resp.status_code >= 400:

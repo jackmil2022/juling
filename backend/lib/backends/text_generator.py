@@ -21,6 +21,7 @@ from lib.backends.text_backends.base import (
 from lib.backends.text_backends.factory import create_text_backend_for_task, text_model_output_limit
 from lib.billing.ledger import Ledger
 from lib.db.base import DEFAULT_USER_ID
+from lib.generation.task_execution import report_stage
 
 if TYPE_CHECKING:
     from lib.backends.text_backends.base import TextBackend
@@ -128,6 +129,7 @@ class TextGenerator:
             task_id=task_id,
         ) as call:
             try:
+                report_stage("requesting_text")
                 result = await self.backend.generate(request)
             except TextOutputTruncatedError as exc:
                 raise self._truncation(exc.provider, exc.output_tokens) from exc

@@ -41,6 +41,7 @@ from lib.billing.ledger import Ledger
 from lib.config.service import DEFAULT_VIDEO_POLL_TIMEOUT_SECONDS
 from lib.db.base import DEFAULT_USER_ID
 from lib.generation.deleted_target import trash_result_if_target_deleted
+from lib.generation.task_execution import report_stage
 from lib.generation.video_request_facts import DEFAULT_PLANNED_DURATION_SECONDS
 from lib.infra.async_thread import run_noninterruptible_sync, run_sync_transaction
 from lib.infra.path_safety import PathTraversalError, safe_join
@@ -627,6 +628,7 @@ class MediaGenerator:
 
         async def _call_once(compressed: "list[CompressedRef]") -> Any:
             nonlocal submit_boundary_crossed
+            report_stage("requesting_media")
             if not submit_boundary_crossed:
                 # Mark before awaiting so cancellation/failure cannot cause a later retry to rewrite an immutable
                 # checkpoint. The caller must abort the whole request when this hook fails.
@@ -799,6 +801,7 @@ class MediaGenerator:
                 )
                 call.success(result)
 
+            report_stage("writing")
             await self._trash_if_target_deleted(
                 resource_type=resource_type,
                 resource_id=resource_id,
@@ -907,6 +910,7 @@ class MediaGenerator:
                     instructions=instructions,
                     voice_design=voice_design,
                 )
+                report_stage("requesting_media")
                 if before_submit is not None:
                     await before_submit()
                 result = await self._audio_backend.synthesize(request)
@@ -915,6 +919,7 @@ class MediaGenerator:
                     raise RuntimeError("audio backend completed without a regular output file")
                 call.success(result)
 
+            report_stage("writing")
             await self._trash_if_target_deleted(
                 resource_type=resource_type,
                 resource_id=resource_id,
@@ -1272,6 +1277,7 @@ class MediaGenerator:
             staged_file=staged_output_path,
             task_id=task_id,
         )
+        report_stage("writing")
         await self._prepare_formal_video_commit(
             resource_type=resource_type,
             resource_id=resource_id,
@@ -1394,6 +1400,7 @@ class MediaGenerator:
         )
 
         try:
+            report_stage("waiting_provider")
             result = await self._video_backend.resume_video(job_id, request)
         except ResumeExpiredError as exc:
             # Pending ApiCall 翻 failed 而不是留 pending：让 /api/v1/usage 报表不堆积无终态行；
@@ -1446,6 +1453,7 @@ class MediaGenerator:
             staged_file=staged_output_path,
             task_id=task_id,
         )
+        report_stage("writing")
         await self._prepare_formal_video_commit(
             resource_type=resource_type,
             resource_id=resource_id,

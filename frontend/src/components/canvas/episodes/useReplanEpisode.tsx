@@ -2,7 +2,9 @@ import { useCallback, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { API } from "@/api";
-import { EPISODE_PLANNING_SLOTS, enqueueEpisodeReplan } from "@/actions/generation";
+import { EPISODE_PLANNING_SLOTS } from "@/actions/generation";
+import { episodePlanningCommand } from "@/components/shared/agent-skill-command";
+import { prefillAssistant } from "@/components/shared/prefill-assistant";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAppStore } from "@/stores/app-store";
@@ -50,7 +52,8 @@ export function useReplanEpisode(projectName: string, onStarted: (episode: numbe
     }
     setBusy(true);
     try {
-      await enqueueEpisodeReplan(projectName, pending.preview.episode, pending.instruction.trim() || null);
+      const command = episodePlanningCommand("replan", { episode_id: pending.preview.episode });
+      prefillAssistant([command, pending.instruction.trim()].filter(Boolean).join("\n"));
       setPending(null);
       onStarted(pending.preview.episode);
     } catch (err) {

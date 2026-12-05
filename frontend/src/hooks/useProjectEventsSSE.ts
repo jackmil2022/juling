@@ -11,6 +11,7 @@ import { useCostStore } from "@/stores/cost-store";
 import { SCRIPT_PLAN_TASK_TYPES, useTasksStore } from "@/stores/tasks-store";
 import { useUsageHeaderStore } from "@/stores/usage-header-store";
 import { errMsg } from "@/utils/async";
+import { notifyTaskExecution } from "@/utils/task-execution-updates";
 import {
   WORKSPACE_ROUTE_CHARACTERS,
   WORKSPACE_ROUTE_EPISODES,
@@ -300,9 +301,15 @@ export function useProjectEventsSSE(projectName?: string | null): void {
         // 会话恢复通知只推一次，订阅建立之前（含首次建连前的失败重试）发出的已经错过；
         // 首次快照也要核对：会话 hook 的加载读到的状态可能早于这次恢复。
         useAssistantStore.getState().requestSessionResync(projectName);
+        notifyTaskExecution();
       },
       onChanges(payload: ProjectChangeBatchPayload) {
         if (disposed) return;
+        const changedTasks = payload.changes.filter(isTaskChange);
+        if (changedTasks.length) notifyTaskExecution(new Set(changedTasks.map((change) => change.entity_id)));
+        const changes = payload.changes.filter((change) => change.action !== "task_execution_updated");
+        if (!changes.length) return;
+        payload = { ...payload, changes };
         lastFingerprintRef.current = payload.fingerprint;
         setAssistantToolActivitySuppressed(true);
 

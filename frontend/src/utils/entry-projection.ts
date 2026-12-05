@@ -129,6 +129,7 @@ export function createTimelineProjector(): TimelineProjector {
   // 缺锚点子智能体的推断描述与终态（写入点按子时间线推断），合成卡片据此显示。
   let subagentOutcomes = new Map<string, ContentBlock>();
   let toolUseSites = new Map<string, ToolUseSite>();
+  let pendingExecution = new Map<string, TimelineEntry[]>();
   let turnViewCache = new WeakMap<InternalTurn, { version: number; turn: Turn }>();
   let composed: Turn[] = [];
   let composedDirty = true;
@@ -144,6 +145,7 @@ export function createTimelineProjector(): TimelineProjector {
     pendingGroups = new Set();
     subagentOutcomes = new Map();
     toolUseSites = new Map();
+    pendingExecution = new Map();
     turnViewCache = new WeakMap();
     composed = [];
     composedDirty = true;
@@ -253,6 +255,11 @@ export function createTimelineProjector(): TimelineProjector {
     const id = block.id;
     if (!id) return;
     if (!toolUseSites.has(id)) toolUseSites.set(id, { fold, turn, block });
+    const pending = pendingExecution.get(id);
+    if (pending) {
+      pendingExecution.delete(id);
+      for (const entry of pending) applyToolExecution(entry);
+    }
     const group = groups.get(id);
     if (group && !group.anchor) {
       const site = toolUseSites.get(id);
@@ -263,6 +270,27 @@ export function createTimelineProjector(): TimelineProjector {
         touch(site.fold, site.turn);
       }
     }
+  }
+
+  function applyToolExecution(entry: TimelineEntry): void {
+    const id = entry.tool_use_id;
+    if (!id) return;
+    const site = toolUseSites.get(id);
+    if (!site) {
+      const pending = pendingExecution.get(id) ?? [];
+      pending.push(entry);
+      pendingExecution.set(id, pending);
+      return;
+    }
+    const execution = site.block.execution ?? { tasks: [] };
+    if (entry.subtype === "tool_execution_started") {
+      site.block.execution = { ...execution, startedAt: execution.startedAt ?? entry.timestamp };
+    } else if (entry.subtype === "tool_execution_finished") {
+      site.block.execution = { ...execution, finishedAt: entry.timestamp, status: entry.task_status ?? undefined };
+    } else if (entry.task_id && !execution.tasks.some((task) => task.id === entry.task_id)) {
+      site.block.execution = { ...execution, tasks: [...execution.tasks, { id: entry.task_id, batchId: entry.batch_id ?? undefined }] };
+    }
+    touch(site.fold, site.turn);
   }
 
   /** 取 parent_tool_use_id 对应的子时间线折叠状态，组首现时尝试锚定。 */
@@ -286,6 +314,7 @@ export function createTimelineProjector(): TimelineProjector {
   }
 
   function appendOne(entry: TimelineEntry): void {
+    if (entry.type === "system" && entry.subtype === "model_response_started") return;
     const fold = entry.parent_tool_use_id ? groupFoldFor(entry.parent_tool_use_id) : main;
 
     if (entry.type === "assistant") {
@@ -331,6 +360,14 @@ export function createTimelineProjector(): TimelineProjector {
     }
 
     if (entry.type === "system") {
+      if (entry.subtype === "model_retry") {
+        if (entry.retry) attachSystemBlock(fold, entry, { type: "model_retry", retry: entry.retry });
+        return;
+      }
+      if (entry.subtype?.startsWith("tool_execution_")) {
+        applyToolExecution(entry);
+        return;
+      }
       if (entry.subtype === "agent_turn_failure" && entry.failure) {
         startTurn(
           fold,

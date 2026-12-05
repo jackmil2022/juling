@@ -14,6 +14,7 @@ from juling_market_core.video_backend_contract import ResumeEndpointChangedError
 from lib.billing.ledger import Ledger
 from lib.db.repositories.project_records import is_deleted_project_name
 from lib.generation.media_generator import cleanup_staged_video_output
+from lib.generation.task_execution import observe_execution
 from lib.generation.task_failure import encode_failure
 from lib.generation.task_failure_encoding import encode_task_failure_message
 from lib.infra.async_thread import run_sync_transaction
@@ -122,7 +123,7 @@ class VideoResumeRunner:
             )
             await asyncio.shield(self.settle_unresumable_call(task, failure="project deleted before resume"))
             return
-        with claim_task_project(task["task_id"], project_name) as claim:
+        with claim_task_project(task["task_id"], project_name) as claim, observe_execution(task):
             await self._run_claimed(task, claim)
 
     async def _run_claimed(self, task: dict[str, Any], claim: TaskProjectClaim) -> None:

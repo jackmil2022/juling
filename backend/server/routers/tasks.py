@@ -6,10 +6,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from fastapi import APIRouter, Query, Request
+from sqlalchemy import select
 
+from lib.db import safe_session_factory
+from lib.db.models.task import Task, TaskExecutionEvent
 from lib.db.repositories.task_repo import TaskNotCancellableError
 from lib.edit_timeline.errors import edit_timeline_message
 from lib.generation.generation_queue import get_generation_queue
@@ -19,6 +23,7 @@ from lib.i18n import render_message
 from lib.i18n.display_names import DisplayNames
 from lib.infra.api_errors import BadRequestError, ConflictError, NotFoundError
 from lib.project.project_manager import get_project_manager
+from server.auth import CurrentUser
 from server.i18n import DisplayNamesCatalog, Translator
 from server.services.project.episode_item_refs import with_episode_item_refs
 
@@ -266,3 +271,47 @@ async def get_task(
         raise NotFoundError("task_not_found", id=task_id)
     [localized] = await _with_resource_refs([_localize_task(task, _t, names)], _t)
     return {"task": localized}
+
+
+@router.get("/tasks/{task_id}/execution")
+async def get_task_execution(task_id: str, user: CurrentUser, after: int = Query(0, ge=0, le=2**53 - 1)):
+    def as_utc(value: datetime | None) -> datetime | None:
+        return value.replace(tzinfo=UTC) if value is not None and value.tzinfo is None else value
+
+    async with safe_session_factory() as session:
+        task = (await session.execute(
+            select(Task.status, Task.task_type, Task.project_name, Task.queued_at, Task.finished_at, Task.error_message)
+            .where(Task.task_id == task_id, Task.user_id == user.id)
+        )).one_or_none()
+        if task is None:
+            raise NotFoundError("task_not_found", id=task_id)
+        rows = (await session.scalars(
+            select(TaskExecutionEvent)
+            .where(TaskExecutionEvent.task_id == task_id, TaskExecutionEvent.seq > after)
+            .order_by(TaskExecutionEvent.seq)
+            .limit(101)
+        )).all()
+        next_window_id = None
+        if task.task_type == "text_episode_plan" and task.status == "succeeded":
+            next_window_id = await session.scalar(
+                select(Task.task_id)
+                .where(Task.user_id == user.id, Task.project_name == task.project_name,
+                       Task.task_type == task.task_type, Task.dependency_task_id == task_id)
+                .order_by(Task.queued_at, Task.task_id)
+                .limit(1)
+            )
+    error = task.error_message
+    if error and "connection error" in error.casefold():
+        error = "Connection error."
+    else:
+        # Arbitrary provider errors can include request bodies or signed URLs.
+        error = None
+    return {
+        "status": task.status,
+        "created_at": as_utc(task.queued_at),
+        "finished_at": as_utc(task.finished_at),
+        "error": error,
+        "next_window_id": next_window_id,
+        "events": [{"seq": row.seq, "stage": row.stage, "at": as_utc(row.occurred_at)} for row in rows[:100]],
+        "has_more": len(rows) > 100,
+    }

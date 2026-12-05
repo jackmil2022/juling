@@ -275,7 +275,9 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         entry.type === "assistant" &&
         entry.message_id != null &&
         entry.message_id === draft.message_id;
-      const nextDraft = draftReplaced ? null : draft;
+      const draftFailed = draft !== null && entry.type === "system" && entry.subtype === "model_retry"
+        && (draft.parent_tool_use_id ?? null) === (entry.parent_tool_use_id ?? null);
+      const nextDraft = draftReplaced || draftFailed ? null : draft;
       // 用户条目即被接纳的排队消息，同一身份不在托盘与时间线上各出现一次
       const queuedMessages =
         entry.type === "user" && entry.uuid ? withoutQueued(get().queuedMessages, entry.uuid) : get().queuedMessages;

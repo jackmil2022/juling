@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { History, PanelRightClose, Plus } from "lucide-react";
+import { History, ListTree, PanelRightClose, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { TruncatedText } from "@/components/shared/TruncatedText";
@@ -16,6 +16,8 @@ import { SessionHistory } from "./SessionHistory";
 import { sessionTitle } from "./session-title";
 import { TodoProgress } from "./TodoProgress";
 import { MessageFlow, type MessageFlowHandle } from "./chat/MessageFlow";
+import { ExecutionView } from "./chat/execution-view";
+import { AgentActivityStatus } from "./chat/AgentActivityStatus";
 
 // ---------------------------------------------------------------------------
 // AgentCopilot — Agent 面板。
@@ -59,6 +61,7 @@ export function AgentCopilot() {
   const composerRef = useRef<AgentComposerHandle>(null);
   const autoSendRequestRef = useRef<typeof agentMessageRequest>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [showExecution, setShowExecution] = useState(false);
 
   const isRunning = sessionStatus === "running";
   // 回复进行中输入框照常可用：此时发出的消息进排队消息托盘
@@ -179,6 +182,16 @@ export function AgentCopilot() {
           )}
         </div>
         <Button
+          variant={showExecution ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-pressed={showExecution}
+          aria-label={t("dashboard:execution_timeline")}
+          title={t("dashboard:execution_timeline")}
+          onClick={() => setShowExecution((open) => !open)}
+        >
+          <ListTree aria-hidden />
+        </Button>
+        <Button
           variant={historyOpen ? "secondary" : "ghost"}
           size="icon-sm"
           aria-pressed={historyOpen}
@@ -195,17 +208,20 @@ export function AgentCopilot() {
       {historyOpen ? (
         <SessionHistory onPick={handlePickSession} onDelete={deleteSession} onClose={() => setHistoryOpen(false)} />
       ) : (
-        <MessageFlow
-          key={currentSessionId ?? "draft"}
-          ref={flowRef}
-          onSubmitEdit={handleSubmitEdit}
-          // 改写失败时原始输入留在仍开着的编辑器里，重试由它的「重新发送」发起：
-          // 卡片这里给重试只会重放主输入框的无关内容（为空时更是毫无反应）
-          onRetryStartup={startupFailureOrigin === "rewrite" ? undefined : () => composerRef.current?.send()}
-        />
+        <ExecutionView.Provider value={showExecution}>
+          <MessageFlow
+            key={currentSessionId ?? "draft"}
+            ref={flowRef}
+            onSubmitEdit={handleSubmitEdit}
+            // 改写失败时原始输入留在仍开着的编辑器里，重试由它的「重新发送」发起：
+            // 卡片这里给重试只会重放主输入框的无关内容（为空时更是毫无反应）
+            onRetryStartup={startupFailureOrigin === "rewrite" ? undefined : () => composerRef.current?.send()}
+          />
+        </ExecutionView.Provider>
       )}
 
       <TodoProgress turns={turns} draftTurn={draftTurn} />
+      <AgentActivityStatus key={currentSessionId ?? "draft"} />
 
       {!pendingQuestion && error && (
         <p role="alert" className="shrink-0 border-t border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -214,12 +230,14 @@ export function AgentCopilot() {
       )}
 
       {pendingQuestion && (
-        <AgentQuestionnaire
-          pendingQuestion={pendingQuestion}
-          answering={answeringQuestion}
-          error={error}
-          onSubmit={handleSubmitAnswers}
-        />
+        <>
+          <AgentQuestionnaire
+            pendingQuestion={pendingQuestion}
+            answering={answeringQuestion}
+            error={error}
+            onSubmit={handleSubmitAnswers}
+          />
+        </>
       )}
 
       <AgentComposer
