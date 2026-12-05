@@ -83,7 +83,7 @@ ID 参数时，前者传入，后者必须**省略该参数**，不得把 `[]` �
 | `reset_episode_planning` | `mcp__juling__reset_episode_planning`，按 `next_action.args` 原样传参（无 `episode_id` 即全量重置） |
 | `plan_episodes` | `mcp__juling__plan_episodes` |
 | `resolve_draft` | 目标集上有草稿（`args.draft_kind`）：`args.needs_repair` 为真时是写入失败留下的待修复草稿，向用户说明并按其对应操作重跑；为假时是 Agent 的可编辑草稿，按对应 skill 接着完成 |
-| `prepare_script_plan` | 主 Agent 按 [单集脚本规划技能](../../script-planning/SKILL.md) 直接调用 `mcp__juling__generate_script_plan` |
+| `prepare_script_plan` | 主 Agent 按 [单集脚本规划技能](../../script-planning/SKILL.md) 按项目模式编写并提交参考生视频规划，或调用分镜规划工具 |
 | `start_blank_script` | 引导用户在 Web 集页点「从空白开始」，在时间线上逐条手写这一集的正式脚本 |
 | `provide_episode_source` | 引导用户为这一集补上集原文（`source/episode_{集 ID}.txt`），之后即可 AI 规划脚本 |
 | `confirm_script_plan` | `mcp__juling__confirm_script_review` |
@@ -102,7 +102,7 @@ ID 参数时，前者传入，后者必须**省略该参数**，不得把 `[]` �
 | `retry_project_migration` | 项目数据升级未完成：按明细修复后 `mcp__juling__retry_project_migration`（见「数据升级失败」） |
 | `none` | `blockers` 非空时展示并停止变更；`steps` 中 `edit` 为 `completed` 时工作流已走完；其余情况讲 `status.issues` 与 `status.content` |
 
-`next_action.args.preprocessor` 保留服务端的规划模式标识，实际分发由 `generate_script_plan` 处理。主 Agent 按单集脚本规划技能直接执行。
+`next_action.args.preprocessor` 是规划模式标识。主 Agent 按单集脚本规划技能执行相应模式。
 
 ### 整批被拒时交回的逐问题动作
 

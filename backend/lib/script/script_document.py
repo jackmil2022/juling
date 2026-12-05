@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from lib.episode.episode_ids import episode_title
+from lib.script.draft_violation import DraftViolation
+from lib.script.reference_video.draft_validation import validate_prompt_timeline
 from lib.script.script_models import PENDING_AUTHORING_FIELD
 from lib.script.script_plan_entries import ScriptPlanKind, plan_entry_content, plan_variant
 from lib.script.script_skeleton import resolve_declared_kind, resolve_kind_items, rewrite_episode_prefix
@@ -150,7 +152,7 @@ def build_materialized_script(
 ) -> dict[str, Any]:
     """把脚本规划条目投影成一份整集正式剧本，不写盘、不读脚本规划文件。
 
-    全部条目待编写、视觉层为空；参考生视频的单元正文、时长与对应原文取自脚本规划。标题取 ``title``
+    分镜保留待编写状态。参考生视频沿用规划的正文、时长与原文，完整时间轴可直接进入正式剧本。标题取 ``title``
     （只有存量项目迁移沿用 drama 规划标题），否则取分集账本标题；账本标题为空时留空，集名由呈现层按播出
     位置派生。内容确认一律取账本标题。内容确认与存量项目迁移共用这一份投影。
     """
@@ -166,6 +168,14 @@ def build_materialized_script(
     prepare_script_entries(script_data, project=project, episode=episode)
     finish_script_document(script_data, project=project, episode=episode, generator=SCRIPT_PLAN_CONVERSION_GENERATOR)
     for item in script_data[items_key]:
+        if plan_kind == "reference_video":
+            try:
+                validate_prompt_timeline(item["unit_id"], item["text"], item["duration_seconds"])
+            except DraftViolation:
+                # 兼容旧规划和审阅中改过时长、尚未对齐时间轴的单元。
+                pass
+            else:
+                continue
         item[PENDING_AUTHORING_FIELD] = True
     return script_data
 

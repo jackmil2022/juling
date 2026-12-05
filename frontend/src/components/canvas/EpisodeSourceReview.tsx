@@ -419,10 +419,12 @@ export function EpisodeSourceReview({
   projectName,
   episode,
   episodes,
+  agentOnly,
 }: {
   projectName: string;
   episode: number;
   episodes: EpisodeMeta[];
+  agentOnly: boolean;
 }) {
   const meta = episodes.find((e) => e.episode === episode);
   const guide = hasGuide(meta);
@@ -442,6 +444,7 @@ export function EpisodeSourceReview({
           <ScriptPlanStart
             projectName={projectName}
             episode={episode}
+            agentOnly={agentOnly}
             savedInstructions={meta?.script_plan_instructions ?? ""}
             prepare={saveSource}
           />

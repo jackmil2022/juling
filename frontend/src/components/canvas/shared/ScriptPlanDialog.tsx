@@ -20,12 +20,13 @@ import { useScriptPlanStore, type ScriptPlanOpenRequest } from "@/stores/script-
 interface HostProps {
   projectName: string;
   episode: number;
+  agentOnly: boolean;
   /** 本集上次保存的附加指令。 */
   savedInstructions?: string;
 }
 
 /** 集页上唯一的「重新规划脚本」对话框宿主：按 {@link useScriptPlanStore} 的请求打开。 */
-export function ScriptPlanHost({ projectName, episode, savedInstructions }: HostProps) {
+export function ScriptPlanHost({ projectName, episode, agentOnly, savedInstructions }: HostProps) {
   const request = useScriptPlanStore((s) => s.request);
   const close = useScriptPlanStore((s) => s.close);
   useEffect(() => close, [close, projectName, episode]);
@@ -35,6 +36,7 @@ export function ScriptPlanHost({ projectName, episode, savedInstructions }: Host
       // 每次打开都从请求与已保存的指令重新初始化，不沿用上一次对话框里未提交的输入。
       key={`${projectName}:${episode}:${request.replaces}`}
       request={request}
+      agentOnly={agentOnly}
       savedInstructions={savedInstructions ?? ""}
       onClose={close}
     />
@@ -43,6 +45,7 @@ export function ScriptPlanHost({ projectName, episode, savedInstructions }: Host
 
 interface DialogProps {
   request: ScriptPlanOpenRequest;
+  agentOnly: boolean;
   savedInstructions: string;
   onClose: () => void;
 }
@@ -51,7 +54,7 @@ interface DialogProps {
  * 「重新规划脚本」：替换本集已有的规划、待修复草稿或正式脚本。首次规划在集页起步区里完成，
  * 两处共用 {@link useScriptPlanSubmit} 的提交逻辑。提交中忽略关闭请求。
  */
-function ScriptPlanDialog({ request, savedInstructions, onClose }: DialogProps) {
+function ScriptPlanDialog({ request, agentOnly, savedInstructions, onClose }: DialogProps) {
   const { t } = useTranslation(["dashboard", "common"]);
   const fieldId = useId();
   const { projectName, episode, replaces } = request;
@@ -64,7 +67,10 @@ function ScriptPlanDialog({ request, savedInstructions, onClose }: DialogProps) 
         ? t("script_plan_replace_draft_warning")
         : null;
   const [instructions, setInstructions] = useState(savedInstructions);
-  const { submitting, submit, handOff } = useScriptPlanSubmit(projectName, episode, lossText !== null);
+  const { submitting, submit, handOff } = useScriptPlanSubmit(projectName, episode, {
+    replace_pending: lossText !== null || undefined,
+    replan: true,
+  });
 
   const run = async (action: (value: string) => Promise<boolean>) => {
     if (await action(instructions)) onClose();
@@ -107,10 +113,12 @@ function ScriptPlanDialog({ request, savedInstructions, onClose }: DialogProps) 
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" disabled={submitting} onClick={() => void run(submit)}>
-            <Sparkles aria-hidden data-icon="inline-start" />
-            {regenerate ? t("script_plan_ai_regenerate") : t("script_plan_ai_plan")}
-          </Button>
+          {!agentOnly && (
+            <Button variant="outline" disabled={submitting} onClick={() => void run(submit)}>
+              <Sparkles aria-hidden data-icon="inline-start" />
+              {regenerate ? t("script_plan_ai_regenerate") : t("script_plan_ai_plan")}
+            </Button>
+          )}
           <Button disabled={submitting} onClick={() => void run(handOff)}>
             <Bot aria-hidden data-icon="inline-start" />
             {t("script_plan_hand_to_agent")}

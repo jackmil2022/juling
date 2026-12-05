@@ -6,8 +6,7 @@
 - 字段说明给指导和示例，不堆"必须 / 禁止"清单。
 - 跨 backend 时长 / references 上限通过参数显式注入，不在文本里硬编码秒数。
 
-两级 prompt 经内置整段模版渲染，引用语法规范是两者共用的同一个共享片段；资产外观、大纲、
-档位与单元列表由本模块投影为槽位值。
+整集生成与既有单元编写共用一个模板，资产、大纲、档位与单元列表由本模块投影为槽位值。
 """
 
 from __future__ import annotations
@@ -18,6 +17,9 @@ from lib.prompts.prompt_rules.asset_appearance import asset_reference_names
 from lib.prompts.prompt_templates import SkillPrompt
 from lib.prompts.prompt_templates.builtin import builtin_templates
 from lib.speech.speech_rate import speech_rate_units_per_second
+
+
+_REFERENCE_SCRIPT_TEMPLATE = "text/reference_video_script"
 
 
 def _candidate_names(characters: dict | None, scenes: dict | None, props: dict | None) -> dict:
@@ -56,14 +58,17 @@ def build_reference_units_split_prompt(
     episode_target_duration: int | None = None,
     episode_outline: dict | None = None,
     next_episode_outline: dict | None = None,
+    style: str = "",
+    style_description: str = "",
+    aspect_ratio: str = "9:16",
+    h3_reference_enabled: bool = False,
+    h3_without_references_enabled: bool = False,
     instructions: str | None = None,
 ) -> SkillPrompt:
-    """Step-1 video_unit 拆分 prompt：源文 → 扁平 unit 表（时长 + 原文锚 + 引用语法正文）。
+    """从源文一次生成单元时长、原文锚和完整时间轴提示词。
 
-    由 ``generate_script_plan`` 的参考生视频变体消费。script_plan 定的是**结构与内容契约**——
-    unit 边界、时长（即计费单位）、台词落位、核心资产指认；提示词编写（景别 / 构图 / 运镜）
-    留给 prompt_authoring。产出受 response_schema（``build_reference_units_script_plan_model``，unit 时长
-    枚举硬约束）约束；unit_id / utterances 全部机器派生，不进 LLM 输出。
+    由 ``generate_script_plan`` 的参考生视频变体消费。时长由 schema 的枚举约束，
+    单元 ID 与发声结构由服务端派生。
 
     Args:
         supported_durations: unit 允许的时长取值集合（秒），即两种引用状态下档位的并集，
@@ -131,11 +136,14 @@ def build_reference_units_split_prompt(
     speech_rate = speech_rate_units_per_second(source_language, speech_rate_override)
 
     return builtin_templates.render_task(
-        "text/reference_video_script_plan",
-        source_kind="screenplay" if source_kind == "screenplay" else "novel",
+        _REFERENCE_SCRIPT_TEMPLATE,
+        is_screenplay=source_kind == "screenplay",
         is_narration=content_mode == "narration",
         target_language=target_language,
         project_overview=overview_slot(project_overview),
+        style=style,
+        style_description=style_description,
+        aspect_ratio=aspect_ratio,
         assets=project_asset_appearances(characters, scenes, props),
         **_candidate_names(characters, scenes, props),
         novel_text=novel_text,
@@ -153,6 +161,10 @@ def build_reference_units_split_prompt(
         reference_max_speakers=reference_max_speakers if reference_max_speakers != text_max_speakers else None,
         text_max_speakers=text_max_speakers if reference_max_speakers != text_max_speakers else None,
         episode_target_duration=episode_target_duration,
+        units_content=None,
+        h3_reference_enabled=h3_reference_enabled,
+        h3_without_references_enabled=h3_without_references_enabled,
+        has_h3_units=False,
         instructions=instructions,
     )
 
@@ -207,7 +219,9 @@ def build_reference_video_prompt(
         instructions: 附加指令正文；空 / None 时不渲染该分节。
     """
     return builtin_templates.render_task(
-        "text/reference_video_prompt_authoring",
+        _REFERENCE_SCRIPT_TEMPLATE,
+        is_screenplay=False,
+        is_narration=False,
         target_language=target_language,
         project_overview=overview_slot(project_overview),
         style=style,
@@ -215,9 +229,24 @@ def build_reference_video_prompt(
         aspect_ratio=aspect_ratio,
         assets=project_asset_appearances(characters, scenes, props),
         **_candidate_names(characters, scenes, props),
+        novel_text=None,
+        episode_outline=None,
+        next_episode_outline=None,
+        durations=None,
+        duration_tiers=None,
+        default_duration=None,
+        speech_rate=None,
+        speech_unit=None,
+        max_duration=None,
+        max_reference_images=max_refs,
+        max_speakers=None,
+        reference_max_speakers=None,
+        text_max_speakers=None,
+        episode_target_duration=None,
         units_content=render_reference_units_for_prompt_authoring(script_plan_units, h3_unit_modes),
+        h3_reference_enabled=False,
+        h3_without_references_enabled=False,
         has_h3_units=any(h3_unit_modes),
         episode=episode,
-        max_refs=max_refs,
         instructions=instructions,
     )

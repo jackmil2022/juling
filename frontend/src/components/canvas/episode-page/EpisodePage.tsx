@@ -187,7 +187,16 @@ function EpisodePageContent({
   } else if (demo && !script) {
     body = <DemoEpisodePlaceholder />;
   } else if (sourceReview) {
-    body = <EpisodeViewFactsProvider value={facts}><EpisodeSourceReview projectName={projectName} episode={episode} episodes={projectData?.episodes ?? []} /></EpisodeViewFactsProvider>;
+    body = (
+      <EpisodeViewFactsProvider value={facts}>
+        <EpisodeSourceReview
+          projectName={projectName}
+          episode={episode}
+          episodes={projectData?.episodes ?? []}
+          agentOnly={route === "reference_video"}
+        />
+      </EpisodeViewFactsProvider>
+    );
   } else {
     body = <EpisodeViewFactsProvider value={facts}>{renderCanvas({ view, onViewChange: changeView })}</EpisodeViewFactsProvider>;
   }
@@ -244,6 +253,7 @@ function EpisodePageContent({
             <ScriptPlanHost
               projectName={projectName}
               episode={episode}
+              agentOnly={route === "reference_video"}
               savedInstructions={meta?.script_plan_instructions}
             />
             {isAd && <AdScriptHost projectName={projectName} episode={episode} />}

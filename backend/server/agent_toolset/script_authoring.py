@@ -19,7 +19,9 @@ from server.tool_runtime import (
     GenerateEpisodeScriptRequest,
     GenerateScriptPlanRequest,
     PatchDraftRequest,
+    PrepareReferenceScriptPlanRequest,
     PromoteDraftRequest,
+    SubmitReferenceScriptPlanRequest,
     SubmitStoryboardPromptsRequest,
     confirm_script_review,
     discard_draft,
@@ -27,7 +29,9 @@ from server.tool_runtime import (
     generate_script_plan,
     open_draft,
     patch_draft,
+    prepare_reference_script_plan,
     promote_draft,
+    submit_reference_script_plan,
     submit_storyboard_prompts,
 )
 
@@ -86,6 +90,7 @@ GENERATE_SCRIPT_PLAN = ToolDeclaration(
     description=(
         "按项目创作类型生成结构化 script_plan：剧情分镜、旁白分镜或参考生视频单元，"
         "同时在 new_assets 里带出本集未登记的资产与各自的处理决定。"
+        "剧灵主 Agent 的参考生视频规划使用 prepare_reference_script_plan 和 submit_reference_script_plan。"
         "广告/短片项目无 script_plan。dry_run=true 时直接返回 prompt，不提交生成任务。" + TEXT_OUTPUT_TRUNCATED_NOTE
     ),
     request_model=GenerateScriptPlanRequest,
@@ -95,6 +100,31 @@ GENERATE_SCRIPT_PLAN = ToolDeclaration(
     long_task=True,
     projection=_text_generation_structured,
 )
+
+PREPARE_REFERENCE_SCRIPT_PLAN = ToolDeclaration(
+    name="prepare_reference_script_plan",
+    description=(
+        "读取参考生视频整集规划的完整提示词、输出结构和输入 revision。"
+        "主 Agent 按提示词一次编写全部单元和时间轴，再调用 submit_reference_script_plan。"
+    ),
+    request_model=PrepareReferenceScriptPlanRequest,
+    migration=BLOCKED,
+    domain_key="reference_script_plan_input",
+    handler=prepare_reference_script_plan,
+)
+
+SUBMIT_REFERENCE_SCRIPT_PLAN = ToolDeclaration(
+    name="submit_reference_script_plan",
+    description=(
+        "提交主 Agent 编写的参考生视频整集规划。传入准备工具返回的集 ID、源文路径和 revision。"
+        "后台校验原文、时长、引用和时间轴，保存待审阅规划。已有剧本须经用户确认后才可替换。"
+    ),
+    request_model=SubmitReferenceScriptPlanRequest,
+    migration=BLOCKED,
+    domain_key=_TEXT_GENERATION,
+    handler=submit_reference_script_plan,
+)
+
 
 CONFIRM_SCRIPT_REVIEW = ToolDeclaration(
     name="confirm_script_review",
@@ -159,6 +189,8 @@ SCRIPT_AUTHORING_TOOLS = (
     GENERATE_EPISODE_SCRIPT,
     SUBMIT_STORYBOARD_PROMPTS,
     GENERATE_SCRIPT_PLAN,
+    PREPARE_REFERENCE_SCRIPT_PLAN,
+    SUBMIT_REFERENCE_SCRIPT_PLAN,
     CONFIRM_SCRIPT_REVIEW,
     OPEN_DRAFT,
     PATCH_DRAFT,
@@ -173,7 +205,9 @@ __all__ = [
     "GENERATE_SCRIPT_PLAN",
     "OPEN_DRAFT",
     "PATCH_DRAFT",
+    "PREPARE_REFERENCE_SCRIPT_PLAN",
     "PROMOTE_DRAFT",
+    "SUBMIT_REFERENCE_SCRIPT_PLAN",
     "SCRIPT_AUTHORING_TOOLS",
     "SUBMIT_STORYBOARD_PROMPTS",
 ]

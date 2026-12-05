@@ -9,6 +9,7 @@
   概述与 ``metadata`` 后的全部内容。
 - 草稿（待修复草稿与 Agent 的可编辑草稿）按文件内容摘要比对：Agent 写入、采用（草稿随之清除）
   与丢弃都报成草稿事件，面板据此实时刷新。
+- 参考生视频已通过校验的脚本规划也按文件摘要比对，复用草稿事件刷新审阅面板。
 - 排除两类：每次写盘都会变的 ``metadata``；剧本条目的 ``generated_assets``，它只用于判定
   参考图 / 视频就绪，其余变化归显式事件。
 """
@@ -52,14 +53,15 @@ _NON_SETTINGS_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class ProjectState:
-    """项目当前状态：``project.json``、``scripts/`` 下每份可解析剧本（文件名 → 剧本）与在场草稿。
+    """项目当前状态：``project.json``、``scripts/`` 下每份可解析剧本（文件名 → 剧本）、草稿与规划。
 
-    ``drafts`` 以 ``draft_state_key`` 为键、草稿文件内容摘要为值。
+    ``drafts`` 与 ``reference_plans`` 以 ``draft_state_key`` 为键、对应文件的内容摘要为值。
     """
 
     project: Mapping[str, Any]
     scripts: Mapping[str, Mapping[str, Any]]
     drafts: Mapping[str, str] = dataclass_field(default_factory=dict)
+    reference_plans: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
 def draft_state_key(episode: int, kind: str) -> str:
@@ -85,6 +87,7 @@ def build_snapshot(state: ProjectState) -> ProjectSnapshot:
         "episodes": _episode_entries(project),
         "scripts": {name: _script_projection(script) for name, script in sorted(state.scripts.items())},
         "drafts": dict(sorted(state.drafts.items())),
+        "reference_plans": dict(sorted(state.reference_plans.items())),
     }
     return ProjectSnapshot(data=data, fingerprint=canonical_json_digest(data))
 
@@ -122,6 +125,14 @@ def diff_snapshots(previous: ProjectSnapshot, current: ProjectSnapshot) -> list[
         )
     )
     changes.extend(_diff_drafts(before["drafts"], after["drafts"]))
+    # 通过校验的规划是审阅内容更新。首写也只刷新，避免「草稿创建」的自动跳转打断当前页面。
+    # 若同轮清除了待修草稿，该草稿的变更已经刷新同一个面板。
+    old_plans, new_plans = before["reference_plans"], after["reference_plans"]
+    changes.extend(
+        _draft_change(key, "updated", important=False, focus_episode=False)
+        for key in sorted(old_plans.keys() | new_plans.keys())
+        if old_plans.get(key) != new_plans.get(key) and before["drafts"].get(key) == after["drafts"].get(key)
+    )
     return changes
 
 
@@ -328,7 +339,7 @@ def _diff_drafts(previous: Mapping[str, str], current: Mapping[str, str]) -> lis
     return changes
 
 
-def _draft_change(key: str, action: str, *, important: bool) -> dict[str, Any]:
+def _draft_change(key: str, action: str, *, important: bool, focus_episode: bool = True) -> dict[str, Any]:
     """草稿事件：脚本规划三种来源共用 ``episode_N_script_plan`` 身份，提示词编写为 ``episode_N_prompt_authoring``。"""
     raw_episode, _, kind = key.partition(":")
     episode = int(raw_episode)
@@ -339,7 +350,7 @@ def _draft_change(key: str, action: str, *, important: bool) -> dict[str, Any]:
         f"episode_{episode}_{stage}",
         f"draft_{stage}",
         {"episode": episode},
-        focus={"pane": "episode", "episode": episode},
+        focus={"pane": "episode", "episode": episode} if focus_episode else None,
         important=important,
         episode=episode,
     )

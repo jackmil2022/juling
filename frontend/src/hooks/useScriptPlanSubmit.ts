@@ -19,9 +19,13 @@ export interface ScriptPlanSubmit {
 
 /**
  * 「AI 规划脚本」的两种提交方式，起步区与「重新规划脚本」对话框共用这一份实现。
- * `replacing` 表示新规划会整份替换未确认的规划或待修复草稿：交给 Agent 时在预填里写明修改会丢失。
+ * 重新规划对话框通过参数记录重做请求和对未确认规划或待修复草稿的替换授权。
  */
-export function useScriptPlanSubmit(projectName: string, episode: number, replacing = false): ScriptPlanSubmit {
+export function useScriptPlanSubmit(
+  projectName: string,
+  episode: number,
+  { replan, replace_pending }: { replan?: boolean; replace_pending?: boolean } = {},
+): ScriptPlanSubmit {
   const { t } = useTranslation("dashboard");
   const [submitting, setSubmitting] = useState(false);
 
@@ -62,12 +66,13 @@ export function useScriptPlanSubmit(projectName: string, episode: number, replac
       prefillAssistant(scriptSkillCommand({
         mode: "plan",
         episode_id: episode,
-        replace_pending: replacing || undefined,
+        replan,
+        replace_pending,
         instructions: extra || undefined,
       }));
       return true;
     },
-    [submitting, projectName, episode, replacing, t],
+    [submitting, projectName, episode, replan, replace_pending, t],
   );
 
   return { submitting, submit, handOff };

@@ -51,8 +51,10 @@ from lib.infra.schema_guards import is_int, is_str
 from lib.infra.text_utils import strip_json_code_fences
 from lib.project.asset_types import ASSET_SPECS, BUCKET_KEY, asset_name_comparison_key
 from lib.project.project_manager import ProjectManager, is_reference_video_project
+from lib.prompts.minimax import is_minimax_h3_video
 from lib.prompts.prompt_builders_reference import build_reference_units_split_prompt
 from lib.prompts.prompt_builders_script import build_narration_split_prompt, build_normalize_prompt
+from lib.prompts.prompt_templates import SkillPrompt
 from lib.references.reference_catalog import ReferenceCatalog, build_reference_catalog
 from lib.script import script_review
 from lib.script.draft_quarantine import (
@@ -77,6 +79,7 @@ from lib.script.plan_new_assets import (
 from lib.script.prompt_authoring_scope import PromptOverwriteRequired, prompt_overwrite_with_text
 from lib.script.reference_video.draft_validation import (
     validate_dialogue_load,
+    validate_prompt_timeline,
     validate_source_text_anchor,
     validate_unit_text,
 )
@@ -287,6 +290,16 @@ def _after_draft_revision_check[**P, T](
     return func(*args, **kwargs)
 
 
+REFERENCE_PLAN_TIMELINE_META_KEY = "require_prompt_timeline"
+
+
+def _script_plan_quarantine_meta(kind: str, source: str | None, base_fingerprint: str | None) -> dict[str, Any]:
+    meta: dict[str, Any] = {"source": source or None, "base_fingerprint": base_fingerprint}
+    if kind == QUARANTINE_KIND_SCRIPT_PLAN:
+        meta[REFERENCE_PLAN_TIMELINE_META_KEY] = True
+    return meta
+
+
 def _quarantine_formal_generation_conflict(
     project_path: Path,
     episode: int,
@@ -309,7 +322,7 @@ def _quarantine_formal_generation_conflict(
                 params={},
             )
         ],
-        meta={"source": source, "base_fingerprint": expected},
+        meta=_script_plan_quarantine_meta(kind, source, expected),
     )
 
 
@@ -321,25 +334,22 @@ def _commit_generated_reference_script_plan(
     basis: ArtifactBasis,
     before_commit: Callable[[], None] | None = None,
 ) -> None:
-    if before_commit is not None:
-        before_commit()
     draft_path = quarantine_path(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN)
     prompt_authoring_path = quarantine_path(project_path, episode, QUARANTINE_KIND_PROMPT_AUTHORING)
     formal_path = script_review.official_reference_script_plan_path(project_path, episode)
     pm = ProjectManager.for_project_dir(project_path)
-    with (
-        pm.file_lock(prompt_authoring_path),
-        script_review.script_plan_write_lock(project_path, episode),
-        formal_write_transaction(formal_path, prompt_authoring_path, draft_path),
-    ):
-        script_review.write_script_plan_locked(
-            project_path,
-            episode,
-            content,
-            expected_fingerprint=expected_fingerprint,
-            basis=basis,
-        )
-        clear_quarantine(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN)
+    with pm.file_lock(prompt_authoring_path), script_review.script_plan_write_lock(project_path, episode):
+        if before_commit is not None:
+            before_commit()
+        with formal_write_transaction(formal_path, prompt_authoring_path, draft_path):
+            script_review.write_script_plan_locked(
+                project_path,
+                episode,
+                content,
+                expected_fingerprint=expected_fingerprint,
+                basis=basis,
+            )
+            clear_quarantine(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN)
 
 
 def plan_item_ids(path: Path) -> list[str]:
@@ -431,7 +441,7 @@ def _quarantine_invalid_script_plan_generation(
             kind,
             content=content,
             violations=violations,
-            meta={"source": source or None, "base_fingerprint": base_fingerprint},
+            meta=_script_plan_quarantine_meta(kind, source, base_fingerprint),
         )
 
 
@@ -1160,6 +1170,8 @@ class ReferenceSplitCaps(NamedTuple):
     max_refs: int | None
     voice: VoiceRenderSettings
     text_voice: VoiceRenderSettings | None
+    h3_reference_enabled: bool = False
+    h3_without_references_enabled: bool = False
 
     def tiers_for(self, *, has_references: bool) -> list[int]:
         """该引用状态下的生效档位。"""
@@ -1206,6 +1218,9 @@ async def fetch_reference_split_caps(
         text_problem=text_problem,
         max_duration=max(unit_durations),
         max_refs=with_ref_facts.max_reference_images,
+        h3_reference_enabled=with_ref_facts.h3_director or is_minimax_h3_video(with_ref_facts.model_id),
+        h3_without_references_enabled=isinstance(without_ref_facts, VideoRequestFacts)
+        and (without_ref_facts.h3_director or is_minimax_h3_video(without_ref_facts.model_id)),
         voice=VoiceRenderSettings.from_request_facts(with_ref_facts),
         text_voice=(
             VoiceRenderSettings.from_request_facts(without_ref_facts)
@@ -1279,11 +1294,12 @@ def collect_reference_flat_violations(
     caps: ReferenceSplitCaps,
     source_language: str | None,
     new_assets: object,
+    require_timeline: bool = True,
 ) -> list[DraftViolation]:
     """逐 unit 收齐 script_plan 扁平产出的全部违约（不在首个违约处中断）。
 
     schema 已卡死时长枚举与外层形状；此处补依赖运行时能力值 / 项目登记表 / 源文的约束——
-    时长落在该 unit 引用状态对应的生效档位内、原文锚是源文逐字子串、正文语法与资产引用合法、
+    时长落在该 unit 引用状态对应的生效档位内、原文锚是源文逐字子串、正文时间轴完整且资产引用合法、
     台词量念得完。收齐而非首个即抛：报告要能一次列全所有坏 unit，否则 Agent 每修一处就要再跑
     一轮才知道下一处。
 
@@ -1319,19 +1335,16 @@ def collect_reference_flat_violations(
             )
             _validate_unit_duration_tier(la, d, has_references=with_images, caps=caps)
 
-        violations.extend(
-            collect_violations(
-                [
-                    lambda la=label, st=source_text: validate_source_text_anchor(la, st, novel_text),
-                    _check_text_and_tier,
-                    lambda la=label, tx=text, d=duration: validate_dialogue_load(
-                        la, tx, d, source_language, speech_rate_override
-                    ),
-                ],
-                item_index=index - 1,
-                item_id=_reference_unit_id(episode, index),
-            )
-        )
+        checks = [
+            lambda la=label, st=source_text: validate_source_text_anchor(la, st, novel_text),
+            _check_text_and_tier,
+            lambda la=label, tx=text, d=duration: validate_dialogue_load(
+                la, tx, d, source_language, speech_rate_override
+            ),
+        ]
+        if require_timeline:
+            checks.append(lambda la=label, tx=text, d=duration: validate_prompt_timeline(la, tx, d))
+        violations.extend(collect_violations(checks, item_index=index - 1, item_id=_reference_unit_id(episode, index)))
     violations.extend(new_asset_violations(project, new_assets))
     return violations
 
@@ -1751,6 +1764,293 @@ def collect_narration_violations(
     return violations
 
 
+@dataclass(frozen=True, slots=True)
+class _ReferencePlanContext:
+    project_path: Path
+    project: dict[str, Any]
+    novel_text: str
+    prompt_inputs: dict[str, object]
+    basis: ArtifactBasis
+    caps: ReferenceSplitCaps
+
+
+async def _load_reference_plan_context(
+    request: TextGenerationRequest,
+    *,
+    project_name: str,
+    projects: ProjectManager,
+    config_resolver: ConfigResolver,
+) -> _ReferencePlanContext:
+    project_path, project = await asyncio.to_thread(_load_project_context, projects, project_name)
+    if not uses_reference_video_units(project):
+        raise TextGenerationError("参考生视频规划只适用于剧情演绎和旁白解说的参考生视频项目。")
+    await asyncio.to_thread(script_plan_preflight, project_path, project, request.episode, request.source)
+    try:
+        novel_text, prompt_inputs, basis = await asyncio.to_thread(
+            load_script_plan_source_with_basis, project_path, request.source, project, request.episode, "reference_video"
+        )
+    except ValueError as exc:
+        raise TextGenerationError(str(exc)) from exc
+    try:
+        caps = await fetch_reference_split_caps(project, config_resolver=config_resolver)
+    except VideoRequestFactsError as exc:
+        raise VideoRequestFactsUnavailableError(exc.failure) from exc
+    return _ReferencePlanContext(project_path, project, novel_text, prompt_inputs, basis, caps)
+
+
+def _render_reference_plan(request: TextGenerationRequest, context: _ReferencePlanContext) -> SkillPrompt:
+    project, novel_text, prompt_inputs, split_caps = context.project, context.novel_text, context.prompt_inputs, context.caps
+    episode = request.episode
+    return build_reference_units_split_prompt(
+        novel_text=novel_text,
+        project_overview=cast(dict[str, Any], prompt_inputs["project_overview"]),
+        characters=cast(dict[str, Any], prompt_inputs["characters"]),
+        scenes=cast(dict[str, Any], prompt_inputs["scenes"]),
+        props=cast(dict[str, Any], prompt_inputs["props"]),
+        supported_durations=split_caps.durations,
+        reference_supported_durations=split_caps.reference_durations,
+        text_supported_durations=split_caps.text_durations,
+        max_duration=split_caps.max_duration,
+        max_reference_images=split_caps.max_refs,
+        reference_max_speakers=split_caps.voice.planning_speaker_limit,
+        text_max_speakers=split_caps.text_voice.planning_speaker_limit
+        if split_caps.text_voice is not None
+        else None,
+        default_duration=split_caps.default_duration,
+        episode=episode,
+        source_kind=cast(str | None, prompt_inputs["source_kind"]) or DEFAULT_SOURCE_KIND,
+        content_mode=str(project.get("content_mode") or "drama"),
+        target_language=cast(str, prompt_inputs["target_language"]),
+        source_language=cast(str | None, prompt_inputs["source_language"]),
+        speech_rate_override=cast(float | None, prompt_inputs["speech_rate_override"]),
+        episode_target_duration=cast(int | None, prompt_inputs["episode_target_duration"]),
+        episode_outline=cast(dict[str, Any] | None, prompt_inputs["episode_outline"]),
+        next_episode_outline=cast(dict[str, Any] | None, prompt_inputs["next_episode_outline"]),
+        style=str(project.get("style") or ""),
+        style_description=str(project.get("style_description") or ""),
+        aspect_ratio=str(project.get("aspect_ratio") or "9:16"),
+        h3_reference_enabled=split_caps.h3_reference_enabled,
+        h3_without_references_enabled=split_caps.h3_without_references_enabled,
+        instructions=_instructions(request.instructions),
+    )
+
+
+def _reference_plan_paths(project_path: Path, episode: int) -> tuple[Path, Path]:
+    return (
+        quarantine_path(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN),
+        script_review.official_reference_script_plan_path(project_path, episode),
+    )
+
+
+async def _reference_plan_baselines(project_path: Path, episode: int) -> tuple[str | None, str | None]:
+    draft_path, plan_path = _reference_plan_paths(project_path, episode)
+    locks = await asyncio.to_thread(ProjectManager.for_project_dir, project_path)
+    async with locks.async_file_lock(draft_path):
+        return await asyncio.to_thread(_generation_baselines, draft_path, plan_path)
+
+
+def _reference_plan_revision(
+    request: TextGenerationRequest,
+    context: _ReferencePlanContext,
+    baselines: tuple[str | None, str | None],
+) -> str:
+    caps = context.caps
+    return script_review.content_fingerprint_of_data({
+        "project": context.project_path.name,
+        "episode": request.episode,
+        "source": request.source,
+        "basis": context.basis.digest,
+        "draft": baselines[0],
+        "plan": baselines[1],
+        "reference_durations": caps.reference_durations,
+        "text_durations": caps.text_durations,
+        "default_duration": caps.default_duration,
+        "max_refs": caps.max_refs,
+        "reference_speakers": caps.voice.planning_speaker_limit,
+        "text_speakers": caps.text_voice.planning_speaker_limit if caps.text_voice is not None else None,
+        "h3_reference": caps.h3_reference_enabled,
+        "h3_text": caps.h3_without_references_enabled,
+    })
+
+
+async def prepare_reference_script_plan(
+    request: TextGenerationRequest,
+    *,
+    project_name: str,
+    projects: ProjectManager,
+    config_resolver: ConfigResolver,
+) -> dict[str, Any]:
+    context = await _load_reference_plan_context(
+        request, project_name=project_name, projects=projects, config_resolver=config_resolver
+    )
+    baselines = await _reference_plan_baselines(context.project_path, request.episode)
+    prompt = _render_reference_plan(request, context)
+    return {
+        "episode_id": request.episode,
+        "source": request.source,
+        "revision": _reference_plan_revision(request, context, baselines),
+        "prompt": prompt.preview(),
+        "response_schema": build_reference_units_script_plan_model(context.caps.durations).model_json_schema(),
+    }
+
+
+async def submit_reference_script_plan(
+    request: TextGenerationRequest,
+    *,
+    revision: str,
+    plan: dict[str, Any],
+    project_name: str,
+    projects: ProjectManager,
+    config_resolver: ConfigResolver,
+) -> TextGenerationResult:
+    context = await _load_reference_plan_context(
+        request, project_name=project_name, projects=projects, config_resolver=config_resolver
+    )
+    baselines = await _reference_plan_baselines(context.project_path, request.episode)
+    if _reference_plan_revision(request, context, baselines) != revision:
+        raise TextGenerationError("script_plan_revision_conflict: 规划输入或草稿已变化，请重新读取并核对。")
+    schema = build_reference_units_script_plan_model(context.caps.durations)
+    try:
+        flat = schema.model_validate(plan).model_dump()
+    except ValidationError as exc:
+        raise TextGenerationError(f"脚本规划结构校验失败：{exc}") from exc
+
+    def check_source() -> None:
+        _, project = _load_project_context(projects, project_name)
+        try:
+            _, _, basis = load_script_plan_source_with_basis(
+                context.project_path, request.source, project, request.episode, "reference_video"
+            )
+        except ValueError as exc:
+            raise TextGenerationError(f"script_plan_revision_conflict: {exc}") from exc
+        if basis.digest != context.basis.digest:
+            raise TextGenerationError("script_plan_revision_conflict: 原文或项目设置在校验期间发生变化。")
+
+    return await _save_reference_script_plan(
+        request, flat, context, baselines, project_name=project_name, projects=projects, before_commit=check_source
+    )
+
+
+async def _save_reference_script_plan(
+    request: TextGenerationRequest,
+    flat: dict[str, Any],
+    context: _ReferencePlanContext,
+    baselines: tuple[str | None, str | None],
+    *,
+    project_name: str,
+    projects: ProjectManager,
+    before_commit: Callable[[], None] | None,
+) -> TextGenerationResult:
+    episode = request.episode
+    project_path, project = context.project_path, context.project
+    novel_text, script_plan_basis, split_caps = context.novel_text, context.basis, context.caps
+    draft_baseline, formal_baseline = baselines
+    draft_path, formal_script_plan_path = _reference_plan_paths(project_path, episode)
+    draft_locks = await asyncio.to_thread(ProjectManager.for_project_dir, project_path)
+    report_stage("validating")
+    flat_units = flat["units"]
+    new_assets = dedupe_new_assets(flat[NEW_ASSETS_FIELD])
+
+    violations = await asyncio.to_thread(
+        collect_reference_flat_violations,
+        flat_units,
+        project,
+        project_path=project_path,
+        episode=episode,
+        novel_text=novel_text,
+        caps=split_caps,
+        source_language=project.get("source_language"),
+        new_assets=new_assets,
+    )
+    planning = planning_project(project, new_assets)
+    unit_texts = [flat_unit["text"] for flat_unit in flat_units]
+    soft_violations = _reference_soft_violation_lines(unit_texts, planning, episode=episode, voice=split_caps.voice)
+    if violations:
+        def quarantine() -> str:
+            args = (
+                project_path,
+                episode,
+                QUARANTINE_KIND_SCRIPT_PLAN,
+                with_new_assets({"units": flat_units}, new_assets),
+                violations,
+                request.source,
+                formal_baseline,
+            )
+            if before_commit is None:
+                return _quarantine_invalid_script_plan_generation(*args)
+            with script_review.script_plan_write_lock(project_path, episode) as plan_path:
+                before_commit()
+                try:
+                    script_review.assert_base_fingerprint(plan_path, formal_baseline)
+                except script_review.ScriptPlanWriteConflict as exc:
+                    raise TextGenerationError("script_plan_revision_conflict: 规划已变化，请重新读取并核对。") from exc
+                return _quarantine_invalid_script_plan_generation(*args)
+
+        async with draft_locks.async_file_lock(draft_path):
+            report = await run_sync_transaction(
+                _after_draft_revision_check, draft_path, draft_baseline, quarantine
+            )
+        # 产出即违约这条路同样带上软违约段：草稿在场、Agent 这一轮就在改它，降级提示留到晋升
+        # 那一刻才第一次出现的话，它已经按不完整的信息改过一遍了。处置说明与晋升被挡下时同口径。
+        raise DraftQuarantinedError(
+            report + render_soft_violation_section(soft_violations, note=SOFT_VIOLATION_NOTE_QUARANTINED),
+            len(violations),
+        )
+
+    # 编号只分配、不复用：落盘前由服务端发本集从没用过的编号，回执里的降级提示按发出的编号定位。
+    report_stage("writing")
+    unit_ids = await run_sync_transaction(
+        projects.reserve_item_ids, project_name, episode, "video_units", len(flat_units)
+    )
+    raw_units = build_reference_units_from_flat(
+        flat_units,
+        planning,
+        episode=episode,
+        max_refs=split_caps.max_refs,
+        unit_ids=unit_ids,
+    )
+    soft_violations = _reference_soft_violation_lines(
+        unit_texts, planning, episode=episode, voice=split_caps.voice, unit_ids=unit_ids
+    )
+    async with draft_locks.async_file_lock(draft_path):
+        try:
+            await run_sync_transaction(
+                _after_draft_revision_check,
+                draft_path,
+                draft_baseline,
+                _commit_generated_reference_script_plan,
+                project_path,
+                episode,
+                with_new_assets({"units": raw_units}, new_assets),
+                formal_baseline,
+                script_plan_basis,
+                before_commit,
+            )
+        except script_review.ScriptPlanWriteConflict as exc:
+            if before_commit is not None:
+                raise TextGenerationError("script_plan_revision_conflict: 规划已变化，请重新读取并核对。") from exc
+            raise TextGenerationError(
+                await run_sync_transaction(
+                    _quarantine_formal_generation_conflict,
+                    project_path,
+                    episode,
+                    QUARANTINE_KIND_SCRIPT_PLAN,
+                    with_new_assets({"units": flat_units}, new_assets),
+                    request.source,
+                    formal_baseline,
+                    exc.actual,
+                )
+            ) from exc
+    return TextGenerationResult(
+        reference_result_text(
+            formal_script_plan_path.relative_to(project_path),
+            raw_units,
+            soft_violations,
+            action="和时间轴提示词",
+        )
+    )
+
+
 async def generate_reference_script_plan(
     request: TextGenerationRequest,
     *,
@@ -1759,179 +2059,31 @@ async def generate_reference_script_plan(
     config_resolver: ConfigResolver,
     before_commit: Callable[[], None] | None = None,
 ) -> TextGenerationResult:
-    episode = request.episode
-    instructions = _instructions(request.instructions)
-    project_path, project = await asyncio.to_thread(_load_project_context, projects, project_name)
-
     try:
-        novel_text, prompt_inputs, script_plan_basis = await asyncio.to_thread(
-            load_script_plan_source_with_basis,
-            project_path,
-            request.source,
-            project,
-            episode,
-            "reference_video",
+        context = await _load_reference_plan_context(
+            request, project_name=project_name, projects=projects, config_resolver=config_resolver
         )
-    except ValueError as exc:
-        raise TextGenerationError(f"❌ {exc}") from exc
-
-    try:
-        characters = cast(dict[str, Any], prompt_inputs["characters"])
-        scenes = cast(dict[str, Any], prompt_inputs["scenes"])
-        props = cast(dict[str, Any], prompt_inputs["props"])
-        split_caps = await fetch_reference_split_caps(project, config_resolver=config_resolver)
-        prompt = build_reference_units_split_prompt(
-            novel_text=novel_text,
-            project_overview=cast(dict[str, Any], prompt_inputs["project_overview"]),
-            characters=characters,
-            scenes=scenes,
-            props=props,
-            supported_durations=split_caps.durations,
-            reference_supported_durations=split_caps.reference_durations,
-            text_supported_durations=split_caps.text_durations,
-            max_duration=split_caps.max_duration,
-            max_reference_images=split_caps.max_refs,
-            reference_max_speakers=split_caps.voice.planning_speaker_limit,
-            text_max_speakers=split_caps.text_voice.planning_speaker_limit
-            if split_caps.text_voice is not None
-            else None,
-            default_duration=split_caps.default_duration,
-            episode=episode,
-            source_kind=cast(str | None, prompt_inputs["source_kind"]) or DEFAULT_SOURCE_KIND,
-            content_mode=str(project.get("content_mode") or "drama"),
-            target_language=cast(str, prompt_inputs["target_language"]),
-            source_language=cast(str | None, prompt_inputs["source_language"]),
-            speech_rate_override=cast(float | None, prompt_inputs["speech_rate_override"]),
-            episode_target_duration=cast(int | None, prompt_inputs["episode_target_duration"]),
-            episode_outline=cast(dict[str, Any] | None, prompt_inputs["episode_outline"]),
-            next_episode_outline=cast(dict[str, Any] | None, prompt_inputs["next_episode_outline"]),
-            instructions=instructions,
-        )
-
+        prompt = _render_reference_plan(request, context)
         if request.dry_run:
-            return TextGenerationResult(
-                f"DRY RUN — 以下是技能规则与任务输入:\n\n{prompt.preview()}"
-            )
+            return TextGenerationResult(f"DRY RUN — 以下是技能规则与任务输入:\n\n{prompt.preview()}")
 
-        draft_path = quarantine_path(project_path, episode, QUARANTINE_KIND_SCRIPT_PLAN)
-        formal_script_plan_path = script_review.official_reference_script_plan_path(project_path, episode)
-        # 构造 ProjectManager 会建目录，放到线程里。
-        draft_locks = await asyncio.to_thread(ProjectManager.for_project_dir, project_path)
-        async with draft_locks.async_file_lock(draft_path):
-            draft_baseline, formal_baseline = await asyncio.to_thread(
-                _generation_baselines,
-                draft_path,
-                formal_script_plan_path,
-            )
-        schema = build_reference_units_script_plan_model(split_caps.durations)
+        baselines = await _reference_plan_baselines(context.project_path, request.episode)
+        schema = build_reference_units_script_plan_model(context.caps.durations)
         generator = await TextGenerator.create(
             TextTaskType.SCRIPT, project_name=project_name, purpose=CallPurpose.SCRIPT_GENERATION
         )
         result = await generator.generate(
             BackendTextGenerationRequest.from_skill(
-                prompt,
-                response_schema=schema,
-                max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
+                prompt, response_schema=schema, max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS
             ),
             project_name=project_name,
         )
-        report_stage("validating")
         flat = _parse_script_plan_json(result.text, schema, label="script_plan 拆分内容", top_shape="{units}")
-        flat_units = flat.get("units")
-        if not isinstance(flat_units, list) or not flat_units:
-            raise ValueError("script_plan 拆分内容结构异常：units 必须是非空的 unit 对象数组")
-        new_assets = dedupe_new_assets(flat[NEW_ASSETS_FIELD])
-
-        violations = await asyncio.to_thread(
-            collect_reference_flat_violations,
-            flat_units,
-            project,
-            project_path=project_path,
-            episode=episode,
-            novel_text=novel_text,
-            caps=split_caps,
-            source_language=project.get("source_language"),
-            new_assets=new_assets,
-        )
-        planning = planning_project(project, new_assets)
-        unit_texts = [flat_unit["text"] for flat_unit in flat_units]
-        soft_violations = _reference_soft_violation_lines(unit_texts, planning, episode=episode, voice=split_caps.voice)
-        if violations:
-            async with draft_locks.async_file_lock(draft_path):
-                report = await run_sync_transaction(
-                    _after_draft_revision_check,
-                    draft_path,
-                    draft_baseline,
-                    _quarantine_invalid_script_plan_generation,
-                    project_path,
-                    episode,
-                    QUARANTINE_KIND_SCRIPT_PLAN,
-                    with_new_assets({"units": flat_units}, new_assets),
-                    violations,
-                    request.source,
-                    formal_baseline,
-                )
-            # 产出即违约这条路同样带上软违约段：草稿在场、Agent 这一轮就在改它，降级提示留到晋升
-            # 那一刻才第一次出现的话，它已经按不完整的信息改过一遍了。处置说明与晋升被挡下时同口径。
-            raise DraftQuarantinedError(
-                report + render_soft_violation_section(soft_violations, note=SOFT_VIOLATION_NOTE_QUARANTINED),
-                len(violations),
-            )
-
-        # 编号只分配、不复用：落盘前由服务端发本集从没用过的编号，回执里的降级提示按发出的编号定位。
-        report_stage("writing")
-        unit_ids = await run_sync_transaction(
-            projects.reserve_item_ids, project_name, episode, "video_units", len(flat_units)
-        )
-        raw_units = build_reference_units_from_flat(
-            flat_units,
-            planning,
-            episode=episode,
-            max_refs=split_caps.max_refs,
-            unit_ids=unit_ids,
-        )
-        soft_violations = _reference_soft_violation_lines(
-            unit_texts, planning, episode=episode, voice=split_caps.voice, unit_ids=unit_ids
-        )
-        async with draft_locks.async_file_lock(draft_path):
-            try:
-                await run_sync_transaction(
-                    _after_draft_revision_check,
-                    draft_path,
-                    draft_baseline,
-                    _commit_generated_reference_script_plan,
-                    project_path,
-                    episode,
-                    with_new_assets({"units": raw_units}, new_assets),
-                    formal_baseline,
-                    script_plan_basis,
-                    before_commit,
-                )
-            except script_review.ScriptPlanWriteConflict as exc:
-                raise TextGenerationError(
-                    await run_sync_transaction(
-                        _quarantine_formal_generation_conflict,
-                        project_path,
-                        episode,
-                        QUARANTINE_KIND_SCRIPT_PLAN,
-                        with_new_assets({"units": flat_units}, new_assets),
-                        request.source,
-                        formal_baseline,
-                        exc.actual,
-                    )
-                ) from exc
-        return TextGenerationResult(
-            reference_result_text(
-                script_review.official_reference_script_plan_path(project_path, episode).relative_to(project_path),
-                raw_units,
-                soft_violations,
-                action="拆分",
-            )
+        return await _save_reference_script_plan(
+            request, flat, context, baselines, project_name=project_name, projects=projects, before_commit=before_commit
         )
     except (TextGenerationError, TextOutputTruncatedError, ModelNotInCatalogError, NoAvailableProviderError):
         raise
-    except VideoRequestFactsError as exc:
-        raise VideoRequestFactsUnavailableError(exc.failure) from exc
     except Exception as exc:
         raise UnexpectedTextGenerationError(f"generate_script_plan 失败: {exc}") from exc
 

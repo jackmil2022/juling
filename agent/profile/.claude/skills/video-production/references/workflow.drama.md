@@ -57,7 +57,7 @@ Web 端 `POST /api/v1/projects` 调 `ProjectManager.create_project()`，创建�
 
 **触发**：`next_action.type == "prepare_script_plan"`
 
-主 Agent 读取 [单集脚本规划技能](../../script-planning/SKILL.md)，使用当前计划、目标集 ID 和用户附加要求直接调用 `mcp__juling__generate_script_plan`。该技能统一处理新增资产、stale 重建完成回执、任务结果核对和内容确认交接。
+主 Agent 读取 [单集脚本规划技能](../../script-planning/SKILL.md)，使用当前计划、目标集 ID 和用户附加要求。参考生视频由主 Agent 编写整集并提交校验，分镜模式由生成工具编写。该技能统一处理新增资产、stale 重建完成回执、任务结果核对和内容确认交接。
 
 **内容确认后的内容修改在正式脚本上做**：内容确认把脚本规划整集转为正式脚本 `scripts/episode_{N}.json`，此后正式脚本是该集内容的唯一真相源，脚本规划只读（Web 端保存，以及 Agent 取回、修改、晋升编辑副本，都返回 `script_plan_confirmed`）。
 

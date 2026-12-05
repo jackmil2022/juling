@@ -65,6 +65,7 @@ class AgentToolTrigger(_Trigger):
     name: Literal[
         "plan_episodes",
         "generate_script_plan",
+        "prepare_reference_script_plan",
         "generate_episode_script",
     ]
 

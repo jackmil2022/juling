@@ -13,6 +13,7 @@ import { useEpisodeSurfaceRequest } from "@/stores/episode-surface-store";
 interface ScriptPlanStartProps {
   projectName: string;
   episode: number;
+  agentOnly?: boolean;
   /** 本集上次保存的附加指令。 */
   savedInstructions: string;
   /**
@@ -31,7 +32,7 @@ export function ScriptPlanStart(props: ScriptPlanStartProps) {
   return <ScriptPlanStartForm key={`${props.projectName}:${props.episode}`} {...props} />;
 }
 
-function ScriptPlanStartForm({ projectName, episode, savedInstructions, prepare }: ScriptPlanStartProps) {
+function ScriptPlanStartForm({ projectName, episode, agentOnly, savedInstructions, prepare }: ScriptPlanStartProps) {
   const { t } = useTranslation("dashboard");
   const titleId = useId();
   const fieldId = useId();
@@ -103,16 +104,18 @@ function ScriptPlanStartForm({ projectName, episode, savedInstructions, prepare 
               <Bot aria-hidden data-icon="inline-start" />
               {t("script_plan_hand_to_agent")}
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              aria-describedby={refusedReason ? reasonId : undefined}
-              onClick={() => void run(submit)}
-            >
-              <Sparkles aria-hidden data-icon="inline-start" />
-              {t("script_plan_ai_plan")}
-            </Button>
+            {!agentOnly && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                aria-describedby={refusedReason ? reasonId : undefined}
+                onClick={() => void run(submit)}
+              >
+                <Sparkles aria-hidden data-icon="inline-start" />
+                {t("script_plan_ai_plan")}
+              </Button>
+            )}
             <StartBlankScriptButton
               projectName={projectName}
               episode={episode}

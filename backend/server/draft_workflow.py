@@ -63,6 +63,7 @@ from lib.script.script_models import (
 )
 from lib.speech.speech_composition import admit_script_unit
 from server.text_generation import (
+    REFERENCE_PLAN_TIMELINE_META_KEY,
     SOFT_VIOLATION_NOTE_QUARANTINED,
     ReferenceSplitCaps,
     SoftViolation,
@@ -325,6 +326,7 @@ async def revalidate_reference_script_plan_draft(
         caps=split_caps,
         source_language=source_language,
         new_assets=new_assets,
+        require_timeline=draft.meta.get(REFERENCE_PLAN_TIMELINE_META_KEY) is True,
     )
     # 软违约与硬违约在同一次重判里一并产出：有硬违约时也要算，晋升被挡下时的报告同样带着它们，
     # 否则 Agent 修草稿的每一轮都看不见降级提示，直到最后一轮晋升成功才第一次读到。

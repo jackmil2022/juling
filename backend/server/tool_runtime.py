@@ -250,9 +250,11 @@ from server.text_generation import (
     generate_drama_script_plan,
     generate_narration_script_plan,
     generate_reference_script_plan,
+    prepare_reference_script_plan as prepare_reference_script_plan_handler,
     prompt_authoring_preflight,
     require_admitted,
     script_plan_preflight,
+    submit_reference_script_plan as submit_reference_script_plan_handler,
 )
 from server.text_generation import (
     confirm_script_review as confirm_script_review_handler,
@@ -691,10 +693,10 @@ def _script_overwrite_problem(exc: ScriptOverwriteRequiredError) -> ToolProblem:
     return ToolProblem("script_overwrite_required", str(exc), params={"script_overwrite": exc.overwrite})
 
 
-async def _run_text_generation(
+async def _run_text_generation[T](
     operation: str,
-    call: Awaitable[TextGenerationResult],
-) -> ToolOutcome[TextGenerationResult]:
+    call: Awaitable[T],
+) -> ToolOutcome[T]:
     try:
         return ToolOutcome(value=await call)
     except ScriptOverwriteRequiredError as exc:
@@ -965,20 +967,94 @@ class GenerateEpisodeScriptRequest(BaseModel):
         )
 
 
-class GenerateScriptPlanRequest(BaseModel):
+class ScriptPlanSourceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     episode_id: PositiveEpisode = Field(description=EPISODE_ID_DESCRIPTION)
     source: str | SkipJsonSchema[None] = Field(
         default=None, description="可选的项目内源文件相对路径；缺省读取本集派生源文 source/episode_N.txt"
     )
+
+
+class PrepareReferenceScriptPlanRequest(ScriptPlanSourceRequest):
     instructions: _TextInstructions | SkipJsonSchema[None] = None
+
+
+class GenerateScriptPlanRequest(PrepareReferenceScriptPlanRequest):
     dry_run: bool = Field(default=False, description=_DRY_RUN_DESCRIPTION)
 
     def text_request(self) -> TextGenerationRequest:
         return TextGenerationRequest(
             episode=self.episode_id, source=self.source, instructions=self.instructions, dry_run=self.dry_run
         )
+
+
+class SubmitReferenceScriptPlanRequest(ScriptPlanSourceRequest):
+    revision: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="prepare_reference_script_plan 返回的 revision，原样回传"
+    )
+    plan: dict[str, Any] = Field(description="按准备工具返回的 response_schema 编写的整集规划对象")
+
+
+async def _active_reference_plan_problem(
+    episode: int, scope: ProjectScope, caller: CallerContext, services: Services
+) -> ToolProblem | None:
+    active = await services.queue.get_active_tasks_for_resources(
+        project_name=scope.project_name,
+        task_type=_TEXT_REFERENCE_SCRIPT_PLAN,
+        resource_ids=[f"episode-{episode}"],
+        user_id=caller.user_id,
+    )
+    if active:
+        return ToolProblem(
+            "generation_active_task_conflict",
+            "本集已有脚本规划任务在运行，请跟踪原任务至结束。",
+            action=GenerationAction.WAIT_FOR_TASK,
+            params={"task_id": active[0]["task_id"], "status": active[0]["status"]},
+        )
+    return None
+
+
+async def prepare_reference_script_plan(
+    request: ToolRequest[PrepareReferenceScriptPlanRequest],
+    scope: ProjectScope,
+    caller: CallerContext,
+    services: Services,
+) -> ToolOutcome[dict[str, Any]]:
+    value = request.value
+    if problem := await _active_reference_plan_problem(value.episode_id, scope, caller, services):
+        return ToolOutcome(problem=problem)
+    return await _run_text_generation(
+        "prepare_reference_script_plan",
+        prepare_reference_script_plan_handler(
+            TextGenerationRequest(episode=value.episode_id, source=value.source, instructions=value.instructions),
+            project_name=scope.project_name,
+            projects=services.projects,
+            config_resolver=services.capabilities,
+        ),
+    )
+
+
+async def submit_reference_script_plan(
+    request: ToolRequest[SubmitReferenceScriptPlanRequest],
+    scope: ProjectScope,
+    caller: CallerContext,
+    services: Services,
+) -> ToolOutcome[TextGenerationResult]:
+    value = request.value
+    if problem := await _active_reference_plan_problem(value.episode_id, scope, caller, services):
+        return ToolOutcome(problem=problem)
+    return await _run_text_generation(
+        "submit_reference_script_plan",
+        submit_reference_script_plan_handler(
+            TextGenerationRequest(episode=value.episode_id, source=value.source),
+            revision=value.revision,
+            plan=value.plan,
+            project_name=scope.project_name,
+            projects=services.projects,
+            config_resolver=services.capabilities,
+        ),
+    )
 
 
 class SubmitStoryboardPromptsRequest(BaseModel):
@@ -1090,6 +1166,12 @@ async def generate_script_plan(
         return ToolOutcome(problem=ToolProblem("internal_error", f"generate_script_plan 失败: {exc}"))
     if text_request.dry_run:
         return await _execute_text_handler("generate_script_plan", handler, text_request, scope, services)
+    if task_type == _TEXT_REFERENCE_SCRIPT_PLAN and _caller.source == "embedded":
+        return ToolOutcome(problem=ToolProblem(
+            "reference_script_plan_agent_required",
+            "请调用 prepare_reference_script_plan 读取提示词，主 Agent 编写整集后调用 submit_reference_script_plan 送审。",
+            action=GenerationAction.FIX_INPUT,
+        ))
     return await _submit_text_task(
         task_type=task_type,
         operation="generate_script_plan",

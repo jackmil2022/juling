@@ -581,7 +581,7 @@ export function ReferenceScriptPlanPreviewPanel({
   if (status === "no_script_plan" || (draft == null && quarantine == null)) {
     // 本集还没有正式脚本时这里就是首次规划的起步区；已有正式脚本（如从空白开始）时，新规划经覆盖确认才替换它。
     if (status === "no_script_plan" && state?.script_overwrite == null) {
-      return <ScriptPlanStart projectName={projectName} episode={episode} savedInstructions={savedInstructions} />;
+      return <ScriptPlanStart projectName={projectName} episode={episode} savedInstructions={savedInstructions} agentOnly />;
     }
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3 text-muted-foreground">

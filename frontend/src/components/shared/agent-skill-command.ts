@@ -5,7 +5,7 @@ const SKILL_COMMAND = "/h3-prompt-writing";
 const SCRIPT_PLANNING_COMMAND = "/script-planning";
 
 type ScriptSkillTask = { episode_id: number; instructions?: string } & (
-  | { mode: "plan"; replace_pending?: boolean }
+  | { mode: "plan"; replan?: boolean; replace_pending?: boolean }
   | { mode: "author"; entry_ids?: string[]; rewrite: boolean; unit_mode: boolean }
   | { mode: "draft"; doc_type: DraftDocType; existing_revision?: string }
   | { mode: "repair-references"; unit_id: string; unavailable: string[]; unregistered: string[] }
@@ -105,7 +105,7 @@ export function presentSkillCommand(original: string, t: TFunction): SkillComman
   let label: string;
   switch (task.mode) {
     case "plan":
-      label = t(task.replace_pending ? "dashboard:script_plan_regenerate_title" : "dashboard:script_plan_title");
+      label = t(task.replan || task.replace_pending ? "dashboard:script_plan_regenerate_title" : "dashboard:script_plan_title");
       break;
     case "author":
       label = t(task.rewrite ? "dashboard:skill_task_rewrite_prompts" : "dashboard:prompt_authoring_title");
