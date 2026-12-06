@@ -21,6 +21,7 @@ export const JULING_TOOL_SUMMARIES: Record<string, Summarize> = {
   get_workflow_plan: (i, f) => f.episode(i.episode_id),
   get_video_capabilities: () => "",
   get_prompt_preview: (i, f) => f.item(i.item_id) || f.script(i.script),
+  save_reference_video_prompt: (i, f) => f.item(i.item_id) || f.script(i.script),
   get_generation_batch: () => "",
   cancel_generation_batch: () => "",
   get_project_content: () => "",

@@ -476,6 +476,7 @@ export interface PromptReference {
 export interface RenderedPromptPreview {
   text: string | null;
   editable_text?: string | null;
+  assembly_source?: "agent" | "automatic" | "stale" | null;
   unavailable: string | null;
   /** 该条目的这一侧提示词当前是文本形态。 */
   is_text_form: boolean;

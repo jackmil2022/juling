@@ -50,6 +50,7 @@ MESSAGES = {
     "narration_segment_text_required": "Hãy nhập văn bản lời dẫn trước khi thêm phân cảnh lời dẫn",
     "reference_prompt_preview_video_unavailable": "Không thể dùng video tham chiếu. {detail}",
     "reference_prompt_preview_missing": "Đơn vị này chưa có nội dung",
+    "reference_prompt_assembly_stale": "Nội dung, tư liệu hoặc cài đặt mô hình đã thay đổi. Đang dùng prompt tự động. Hãy soạn lại prompt để dùng bản của Agent.",
     "prompt_preview_missing": "Phân cảnh này chưa có lời nhắc",
     "prompt_preview_invalid": "Không thể kết xuất lời nhắc, hãy kiểm tra định dạng",
     "prompt_preview_pending": "Lời nhắc của phân cảnh này đang chờ tạo: để Agent viết, hoặc tự điền trong trình soạn",

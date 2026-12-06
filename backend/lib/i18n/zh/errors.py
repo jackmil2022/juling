@@ -50,6 +50,7 @@ MESSAGES = {
     "narration_segment_text_required": "新增旁白分镜需要先填写旁白正文",
     "reference_prompt_preview_video_unavailable": "参考视频不可用。{detail}",
     "reference_prompt_preview_missing": "该单元还没有填写正文",
+    "reference_prompt_assembly_stale": "单元素材、正文或模型设置已变化，当前使用自动拼装的提示词。如需使用 Agent 版本，请重新拼装。",
     "prompt_preview_missing": "该分镜还没有填写提示词",
     "prompt_preview_invalid": "提示词无法渲染，请检查其格式",
     "prompt_preview_pending": "该分镜的提示词待生成：让 Agent 补写，或在编辑器里自行填写",

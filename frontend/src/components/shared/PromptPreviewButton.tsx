@@ -250,6 +250,9 @@ export function PromptPreviewButton<T extends PromptPreviewResult>({
               ) : null}
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
               {result?.unavailable ? <p className="text-sm text-muted-foreground">{result.unavailable}</p> : null}
+              {result?.assembly_source === "agent" ? (
+                <p className="text-xs text-muted-foreground">{t("reference_prompt_assembled")}</p>
+              ) : null}
               {result?.warnings?.length ? (
                 <ul
                   aria-label={t("prompt_preview_warnings_label")}

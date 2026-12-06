@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Film, Loader2, Sparkles, RotateCcw, AlertTriangle } from "lucide-react";
+import { Film, Loader2, Sparkles, RotateCcw, AlertTriangle, Bot } from "lucide-react";
 import { API } from "@/api";
 import { usePlaybackStart } from "@/hooks/usePlaybackStart";
 import { useProjectsStore } from "@/stores/projects-store";
@@ -12,6 +12,7 @@ import { UnitStatusBadge } from "./UnitStatusBadge";
 import type { CostBreakdown, ReferenceVideoUnit, UnitStatus } from "@/types";
 import { previewAspect } from "@/utils/preview-aspect";
 import { Button } from "@/components/ui/button";
+import { useAssistantStore } from "@/stores/assistant-store";
 
 export interface UnitPreviewPanelProps {
   unit: ReferenceVideoUnit | null;
@@ -32,6 +33,7 @@ export interface UnitPreviewPanelProps {
   /** Actual already-spent cost; rendered in the metadata block. */
   actualCost?: CostBreakdown;
   onGenerate?: (unitId: string) => void;
+  onAssemblePrompt?: (unitId: string) => Promise<void>;
   /** 剧本单元需重新规划，在修复前不可生成。 */
   generationBlocked?: boolean;
   /** 上传成片视频（替换该单元的 AI 生成视频）；未提供时不显示上传入口 */
@@ -74,6 +76,7 @@ export function UnitPreviewPanel({
   estimatedCost,
   actualCost,
   onGenerate,
+  onAssemblePrompt,
   generationBlocked = false,
   onUploadVideo,
   uploadingVideo,
@@ -85,6 +88,7 @@ export function UnitPreviewPanel({
   saving = false,
 }: UnitPreviewPanelProps) {
   const { t } = useTranslation("dashboard");
+  const agentBusy = useAssistantStore((s) => s.sending || s.agentMessageRequest !== null);
   const clip = unit?.generated_assets?.video_clip ?? null;
   // 上传/还原后路径不变，靠 fingerprint cache-bust 让 <video> 重新拉取
   const clipFp = useProjectsStore((s) => (clip ? s.getAssetFingerprint(clip) : null));
@@ -225,6 +229,17 @@ export function UnitPreviewPanel({
         </p>
       )}
 
+      {onAssemblePrompt && (
+        <Button
+          variant="outline"
+          className="w-full shrink-0"
+          disabled={agentBusy || busy || saving || generationBlocked || unit.pending_authoring || !unit.text.trim()}
+          onClick={() => void onAssemblePrompt(unit.unit_id)}
+        >
+          <Bot aria-hidden data-icon="inline-start" />
+          {t("reference_assemble_prompt")}
+        </Button>
+      )}
       {onGenerate && (
         <Button className="w-full shrink-0" onClick={() => onGenerate(unit.unit_id)} disabled={generateDisabled}>
           {inFlight ? (

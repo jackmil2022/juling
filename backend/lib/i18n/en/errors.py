@@ -50,6 +50,7 @@ MESSAGES = {
     "narration_segment_text_required": "Enter the narration text before adding a narration shot",
     "reference_prompt_preview_video_unavailable": "Reference video unavailable. {detail}",
     "reference_prompt_preview_missing": "This unit has no body text yet",
+    "reference_prompt_assembly_stale": "The unit, references, or model settings changed. The automatic prompt is in use. Assemble the prompt again to use an Agent version.",
     "prompt_preview_missing": "This shot has no prompt written yet",
     "prompt_preview_invalid": "The prompt cannot be rendered: check its format",
     "prompt_preview_pending": "This shot's prompt is pending: let the Agent write it, or fill it in the editor",

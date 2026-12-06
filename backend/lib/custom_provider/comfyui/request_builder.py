@@ -112,7 +112,7 @@ def build_workflow(
     media: MediaInputs | None = None,
     seed: int | None = None,
     rng: Random | None = None,
-    legacy_video_size: bool = False,
+    video_size_version: int = 3,
 ) -> BuiltWorkflow:
     """按一份 ComfyUI 端点定义与一次生成请求，构造实发 workflow。
 
@@ -160,20 +160,30 @@ def build_workflow(
         _write_all(workflow, prompt_targets, body)
         _write_negative_prompt(workflow, negative_targets, avoid_text)
     pika = director_id is not None and is_pika_ref2va(definition)
-    # The legacy Director graph upscales its latent 2× before decoding.
-    output_scale = 2 if director_id is not None and any(
+    pika_upscaler = _pika_latent_upscaler(workflow, director_id) if pika else None
+    # Keep the existing project output dimensions when changing the Pika source canvas.
+    output_scale = 2 if pika_upscaler is not None or (director_id is not None and any(
         node.get("class_type") == "MinimaxH3LatentUpscalerNode2D" and node_inputs(node).get("mode.scale") == 2
         for node in workflow.values()
-    ) else 1
+    )) else 1
     width, height = _write_size(
         workflow, bindings, aspect_ratio=aspect_ratio, resolution=resolution, media=media_type,
-        output_scale=output_scale, prefer_resolution=pika and not legacy_video_size,
+        output_scale=output_scale, prefer_resolution=pika and video_size_version >= 2,
     )
+    if pika_upscaler is not None and width and height:
+        width, height = _configure_pika_upscale(
+            workflow, bindings, pika_upscaler, width, height, aspect_ratio,
+            use_native_canvas=video_size_version >= 3, resolution=resolution,
+        )
     # 图自己写着片长、而这份片长凑不出一档原生时长时不动帧数：端点对外说的正是「时长不由
     # 剧灵 驱动」（档位为空、界面只读），请求里那个秒数是规划层借的，不是用户选的。
     seam_trim = (0, 0)
     if director_id is not None:
         dropped += _configure_director(workflow, bindings, director_id, media, duration_seconds, pika=pika)
+        if pika:
+            dropped += _bypass_legacy_taomate(workflow, bindings, director_id)
+            if output_scale == 2:
+                dropped += _bypass_legacy_h3_export_scale(workflow, bindings)
         frames = None
         if duration_seconds is not None and (fps := _bound_fps(workflow, bindings)) is not None:
             count = max(5, round(duration_seconds * fps))
@@ -330,6 +340,102 @@ def _write_size(
             written_height * output_scale if written_height else None)
 
 
+# Validated Pika H3 Flex source canvases, listed as (480p, 768p).
+_PIKA_LANDSCAPE_CANVASES = {
+    (7, 3): ((960, 416), (1536, 672)),
+    (16, 9): ((832, 480), (1344, 768)),
+    (3, 2): ((704, 480), (1152, 768)),
+    (4, 3): ((640, 480), (1024, 768)),
+    (5, 4): ((608, 480), (960, 768)),
+    (1, 1): ((480, 480), (768, 768)),
+}
+
+
+def _pika_latent_upscaler(workflow: Mapping[str, Any], director_id: str) -> str | None:
+    """Recognize the Pika Director's encode-and-upscale branch."""
+    for node_id, node in workflow.items():
+        if node.get("class_type") != "MinimaxH3LatentUpscalerNode2D":
+            continue
+        inputs = node_inputs(node)
+        if inputs.get("mode") != "target dimensions" and inputs.get("mode.scale") != 2:
+            continue
+        encoder_link = _as_link(inputs.get("latent"))
+        if encoder_link is None:
+            continue
+        encoder = workflow.get(str(encoder_link[0]), {})
+        if encoder.get("class_type") == "VAEEncodeTiled" and node_inputs(encoder).get("pixels") == [director_id, 0]:
+            return node_id
+    return None
+
+
+def _configure_pika_upscale(
+    workflow: dict[str, Any], bindings: Mapping[str, Any], upscaler_id: str,
+    width: int, height: int, aspect_ratio: str, *, use_native_canvas: bool, resolution: str | None,
+) -> tuple[int, int]:
+    """Generate on the best fitting Pika canvas and give the latent upscaler the export size."""
+    upscaler = _mutable_inputs(workflow[upscaler_id])
+    if not use_native_canvas and upscaler.get("mode.scale") == 2:
+        return width, height
+
+    if use_native_canvas:
+        aw, ah = parse_aspect_ratio(aspect_ratio)
+        landscape_ratio = (max(aw, ah), min(aw, ah))
+        canvases = _PIKA_LANDSCAPE_CANVASES.get(landscape_ratio)
+        if canvases is None:
+            long_edge, short_edge = landscape_ratio
+            canvases = tuple((round(edge * long_edge / short_edge / 32) * 32, edge) for edge in (480, 768))
+        low, high = canvases
+        if aw < ah:
+            low, high = low[::-1], high[::-1]
+        if not resolution or not resolution.strip():
+            width, height = high[0] * 2, high[1] * 2
+            candidates = (high, low)
+        elif short_edge_of_resolution(resolution, tier_map=VIDEO_TIER_SHORT_EDGE) < 768:
+            candidates = (low,)
+        else:
+            candidates = (high, low)
+        for source_width, source_height in candidates:
+            # The upscaler allows a shorter axis when the mean spatial scale is at least 1.
+            if width / source_width + height / source_height >= 2:
+                _write_stepped(workflow, _targets(bindings.get("width")), source_width)
+                _write_stepped(workflow, _targets(bindings.get("height")), source_height)
+                break
+        # Smaller custom exports keep the half-size canvas written by _write_size.
+
+    if not (64 <= width <= 8192 and 64 <= height <= 8192):
+        raise ComfyuiError(EXECUTION_ERROR, node=upscaler_id, detail="H3 放大输出的宽、高须在 64 至 8192 像素之间。")
+    upscaler.pop("mode.scale", None)
+    upscaler.update({"mode": "target dimensions", "mode.width": width, "mode.height": height})
+    return width, height
+
+
+def _bypass_legacy_h3_export_scale(
+    workflow: dict[str, Any], bindings: Mapping[str, Any],
+) -> tuple[str, ...]:
+    """Send the upscaled frames directly to the old Pika endpoint's outputs."""
+    pinned = _output_nodes(bindings)
+    deleted: list[str] = []
+    for node_id, node in tuple(workflow.items()):
+        meta = node.get("_meta")
+        if (
+            node.get("class_type") != "ImageScale"
+            or not isinstance(meta, Mapping)
+            or "juling_h3_max_sample_pixels" not in meta
+            or node_id in pinned
+        ):
+            continue
+        decoded = _as_link(node_inputs(node).get("image"))
+        if decoded is None or decoded[1] != 0:
+            continue
+        for downstream in workflow.values():
+            for port, value in node_inputs(downstream).items():
+                if _refers_to(value, node_id):
+                    _mutable_inputs(downstream)[port] = decoded
+        del workflow[node_id]
+        deleted.append(node_id)
+    return tuple(deleted)
+
+
 def _literal_short_edge(
     workflow: Mapping[str, Any],
     width_targets: Sequence[Mapping[str, Any]],
@@ -424,6 +530,46 @@ def _configure_director(
 
     deleted: list[str] = []
     _prune_orphans(workflow, orphaned, pinned=_output_nodes(bindings), deleted=deleted)
+    return tuple(deleted)
+
+
+def _bypass_legacy_taomate(
+    workflow: dict[str, Any], bindings: Mapping[str, Any], director_id: str,
+) -> tuple[str, ...]:
+    """Bypass the old Pika endpoint's TaoMate branch in already imported definitions."""
+    if workflow.get("48", {}).get("class_type") != "SamplerCustomAdvanced":
+        return ()
+    if node_inputs(workflow.get("41", {})).get("lora_name") != "minimax_h3_taomate_3step_lora_avg_rank_19_bf16.safetensors":
+        return ()
+    decode = workflow.get("50", {})
+    if (
+        decode.get("class_type") != "VAEDecodeTiled"
+        or node_inputs(decode).get("samples") != ["48", 0]
+        or node_inputs(workflow["48"]).get("latent_image") != ["35", 0]
+        or workflow.get("35", {}).get("class_type") != "LTXVConcatAVLatent"
+        or node_inputs(workflow["35"]).get("video_latent") != ["31", 0]
+        or workflow.get("31", {}).get("class_type") != "MinimaxH3LatentUpscalerNode2D"
+        or node_inputs(workflow["31"]).get("latent") != ["30", 0]
+        or node_inputs(workflow.get("30", {})).get("pixels") != [director_id, 0]
+    ):
+        return ()
+
+    _mutable_inputs(decode)["samples"] = ["31", 0]
+    pinned = _output_nodes(bindings)
+    deleted: list[str] = []
+    candidates = {"48"}
+    for preview_id, video_id, images in (("62", "61", [director_id, 0]), ("64", "63", ["60", 0])):
+        preview = workflow.get(preview_id, {})
+        video = workflow.get(video_id, {})
+        if (
+            preview_id not in pinned
+            and preview.get("class_type") == "SaveVideo"
+            and node_inputs(preview).get("video") == [video_id, 0]
+            and video.get("class_type") == "CreateVideo"
+            and node_inputs(video).get("images") == images
+        ):
+            candidates.add(preview_id)
+    _prune_orphans(workflow, candidates, pinned=pinned, deleted=deleted)
     return tuple(deleted)
 
 

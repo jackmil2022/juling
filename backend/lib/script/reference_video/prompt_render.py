@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.prompts.minimax import h3_reference_slot, is_minimax_h3_video, minimax_media_prompt, split_h3_video_references
+from lib.infra.content_digest import canonical_json_digest
 from lib.infra.schema_guards import is_int
 from lib.project.asset_types import BUCKET_KEY, NARRATOR_CHARACTER, asset_name_comparison_key, is_audio_only_character, normalize_asset_bucket, resolve_asset_key
 from lib.prompts.prompt_style import normalize_style_value
@@ -56,6 +57,14 @@ from lib.speech.audio_utils import resolve_audio_ref_path
 
 #: 角色参考音频的项目内固定目录（与上传 / TTS 样本落盘口径一致）。
 ASSET_AUDIO_SUBDIR = "characters/refs_audio"
+
+
+def reference_prompt_assembly_revision(unit: dict) -> str:
+    return canonical_json_digest({
+        key: unit.get(key) for key in (
+            "text", "duration_seconds", "pending_authoring", "needs_replan", "assembled_video_prompt",
+        )
+    })
 
 
 def _character_bucket(project: dict) -> dict[str, Any]:
@@ -91,6 +100,9 @@ class RenderedUnitPrompt:
     audio_speakers: list[str]
     audio_speaker_reference_index: list[int | None] = field(default_factory=list)
     warnings: list[dict[str, Any]] = field(default_factory=list)
+    assembly_basis: str | None = None
+    assembly_source: str = "automatic"
+    automatic_prompt: str | None = None
 
 
 def render_unit_prompt(
@@ -170,7 +182,7 @@ def render_unit_prompt(
     if h3 and not preserve_mentions:
         prompt = _render_h3_prompt(
             body_text, project, references, audio_no, video_ids, subjects, characters, catalog,
-            director=h3_director, has_continuity=has_continuity, include_voice_style=not settings.is_silent,
+            director=h3_director, has_continuity=has_continuity, generate_audio=not settings.is_silent,
         )
         return RenderedUnitPrompt(prompt, list(bindings.audio_speakers), audio_speaker_reference_index, warnings)
     prompt = builtin_templates.render(
@@ -207,6 +219,7 @@ def render_video_unit_prompt(
     h3_director: bool = False,
     preserve_mentions: bool = False,
     has_continuity: bool = False,
+    prepare_assembly: bool = False,
 ) -> RenderedUnitPrompt:
     """Render the exact reference-video prompt from one current projected unit."""
 
@@ -233,13 +246,40 @@ def render_video_unit_prompt(
         video_ids=video_ids,
         has_continuity=has_continuity,
     )
-    if h3 and not preserve_mentions:
+    if not h3 or preserve_mentions:
+        prompt = rendered.prompt
+        if video_ids:
+            declaration = "、".join(f"视频{index}对应视频单元 {unit_id}" for index, unit_id in enumerate(video_ids, start=1))
+            prompt = f"参考视频：{declaration}。\n\n{prompt}"
+        rendered = replace(rendered, prompt=minimax_media_prompt(prompt, "MiniMax-H3" if h3_director else model, video=True))
+    assembly = unit.get("assembled_video_prompt")
+    if preserve_mentions or (assembly is None and not prepare_assembly):
         return rendered
-    prompt = rendered.prompt
-    if video_ids:
-        declaration = "、".join(f"视频{index}对应视频单元 {unit_id}" for index, unit_id in enumerate(video_ids, start=1))
-        prompt = f"参考视频：{declaration}。\n\n{prompt}"
-    return replace(rendered, prompt=minimax_media_prompt(prompt, "MiniMax-H3" if h3_director else model, video=True))
+    basis = canonical_json_digest({
+        "text": raw_text,
+        "duration": unit.get("duration_seconds"),
+        "provider": settings.provider_id,
+        "model": model,
+        "director": h3_director,
+        "silent": settings.is_silent,
+        "references": [(ref.type, ref.name) for ref in references],
+        "audio_speakers": rendered.audio_speakers,
+        "audio_targets": rendered.audio_speaker_reference_index,
+        "automatic_prompt": rendered.prompt,
+    })
+    if prepare_assembly:
+        rendered = replace(rendered, assembly_basis=basis, automatic_prompt=rendered.prompt)
+    if assembly is None:
+        return rendered
+    if isinstance(assembly, dict) and assembly.get("basis") == basis:
+        assembled = assembly.get("text")
+        if isinstance(assembled, str) and assembled.strip():
+            return replace(rendered, prompt=assembled, assembly_source="agent")
+    return replace(
+        rendered,
+        assembly_source="stale",
+        warnings=[*rendered.warnings, {"key": "reference_prompt_assembly_stale", "params": {}}],
+    )
 
 
 _H3_SHOT_FIELD = re.compile(
@@ -266,7 +306,7 @@ def _render_h3_prompt(
     *,
     director: bool,
     has_continuity: bool,
-    include_voice_style: bool,
+    generate_audio: bool,
 ) -> str:
     """Convert the editable timeline into the provider's H3 rewrite format."""
     visual_body, *audio_parts = H3_AUDIO_SECTION.split(body)
@@ -294,13 +334,16 @@ def _render_h3_prompt(
         speaker_labels.setdefault(speaker, name)
         spoken = f"<d>{f'[{language}] ' if language else ''}{mark.text}</d>"
         record = characters.get(speaker)
-        voice_style = str(record.get("voice_style") or "").strip() if include_voice_style and isinstance(record, dict) else ""
-        delivery = f" Use this vocal delivery: {voice_style}." if voice_style else ""
+        voice_style = str(record.get("voice_style") or "").strip() if generate_audio and isinstance(record, dict) else ""
+        delivery = (
+            f" Voice characteristics for this scripted utterance only (apply where relevant): {voice_style.rstrip('。.')}."
+            if voice_style else ""
+        )
         if narrator:
-            return f"The off-screen narrator (S{number}) narrates: {spoken}{delivery}"
+            return f"The off-screen narrator (S{number}) says in an off-screen voiceover: {spoken}{delivery}"
         if mark.inner_monologue:
             return (
-                f"{name} (S{number})'s private inner monologue is heard as an off-screen voiceover: {spoken} "
+                f"{name} (S{number}), expressing a private inner thought, says in an off-screen voiceover: {spoken} "
                 f"while {name}'s lips remain completely closed.{delivery}"
             )
         return f"{name} (S{number}) says: {spoken}{delivery}"
@@ -328,16 +371,20 @@ def _render_h3_prompt(
     subject_shots: dict[str, list[int]] = {name: [] for name in picture_sources}
     shot = 0
     ranges = list(UNIT_TIME_RANGE.finditer(visual_body))
-    blocks = [(0.0, visual_body)]
+    blocks = [(0.0, None, visual_body)]
     if ranges:
         blocks = [
-            (float(match[1]), visual_body[match.end():ranges[i + 1].start() if i + 1 < len(ranges) else len(visual_body)])
+            (
+                float(match[1]),
+                float(match[2]),
+                visual_body[match.end():ranges[i + 1].start() if i + 1 < len(ranges) else len(visual_body)],
+            )
             for i, match in enumerate(ranges)
         ]
         if prefix := visual_body[:ranges[0].start()].strip():
-            start, first_body = blocks[0]
-            blocks[0] = (start, f"{prefix}\n{first_body}")
-    for start, block in blocks:
+            start, end, first_body = blocks[0]
+            blocks[0] = (start, end, f"{prefix}\n{first_body}")
+    for start, end, block in blocks:
         minutes, seconds = divmod(start, 60)
         at = f"At {int(minutes):02d}:{seconds:06.3f},"
         if shot and _H3_CONTINUOUS_TRANSITION.search(block):
@@ -345,6 +392,7 @@ def _render_h3_prompt(
         else:
             shot += 1
             shots.append(f"[Shot {shot}] {at}" if shot > 1 else "[Shot 1]")
+        has_speech = False
         for line in block.splitlines():
             payload = _H3_SHOT_FIELD.sub("", line.strip()).strip()
             if not payload or payload.rstrip("。. ").casefold() in {"none", "n/a", "无"}:
@@ -358,8 +406,18 @@ def _render_h3_prompt(
                             appearances.append(shot)
                     parts.append(render_description(part))
                 else:
+                    has_speech = True
                     parts.append(render_speech(part))
             shots.append("".join(parts))
+        if generate_audio:
+            interval = f"From {start:g}s to {end:g}s" if end is not None else "In this segment"
+            if has_speech:
+                shots.append(
+                    f"{interval}, speak only the scripted utterances above, once each in order. "
+                    "Finish them within this interval and keep other characters silent."
+                )
+            else:
+                shots.append(f"{interval}, no dialogue, inner monologue, narration or other spoken words are audible.")
 
     for name, pictures in picture_sources.items():
         subject = subject_names[name]
@@ -373,12 +431,16 @@ def _render_h3_prompt(
     for speaker, index in audio_no.items():
         audio = slot("audio", index)
         name = speaker_labels[speaker]
-        definitions.append(f"{audio} supplies the voice of {name} (S{speaker_numbers[speaker]}).")
-        retention.append(f"{audio}: match vocal identity and delivery. Speak the scripted words inside the dialogue tags.")
+        definitions.append(f"{audio} is a vocal identity and delivery reference for {name} (S{speaker_numbers[speaker]}).")
+        retention.append(f"{audio}: match vocal identity and delivery using only the scripted words inside the dialogue tags.")
 
     style = normalize_style_value(project.get("style_description")) or normalize_style_value(project.get("style"))
     if style and shots:
         shots[0] += f" Visual style: {style}."
+    if generate_audio:
+        if speaker_numbers:
+            shots.append("Keep scripted voices clear in the foreground, with no additional talking or improvised words.")
+        shots.append("Throughout the video, any background crowd ambience consists only of quiet non-verbal sounds, without intelligible speech.")
     visual = "\n".join(shots)
     if definitions or has_continuity:
         sections = [

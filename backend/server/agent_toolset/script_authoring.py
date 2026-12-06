@@ -12,6 +12,7 @@ from lib.generation.generation_batch import GenerationBatchReadModel
 from lib.script.draft_quarantine import OPEN_DRAFT_TOOL_NAME, PROMOTE_TOOL_NAME
 from server.agent_toolset.declaration import BLOCKED, TEXT_OUTPUT_TRUNCATED_NOTE, ToolDeclaration
 from server.agent_toolset.envelope import json_value
+from server.agent_toolset.reference_prompt_assembly import SAVE_REFERENCE_VIDEO_PROMPT
 from server.tool_runtime import (
     ConfirmScriptReviewRequest,
     DiscardDraftRequest,
@@ -188,6 +189,7 @@ DISCARD_DRAFT = ToolDeclaration(
 SCRIPT_AUTHORING_TOOLS = (
     GENERATE_EPISODE_SCRIPT,
     SUBMIT_STORYBOARD_PROMPTS,
+    SAVE_REFERENCE_VIDEO_PROMPT,
     GENERATE_SCRIPT_PLAN,
     PREPARE_REFERENCE_SCRIPT_PLAN,
     SUBMIT_REFERENCE_SCRIPT_PLAN,

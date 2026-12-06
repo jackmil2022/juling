@@ -79,6 +79,7 @@ class RenderedPrompt:
     references: tuple[dict[str, str], ...] = ()
     editable_text: str | None = None
     narrator_reference_missing: bool = False
+    assembly: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +179,8 @@ async def _render_reference_unit_video(
     unit: dict[str, Any],
     project_path: Path,
     script_file: str,
+    *,
+    prepare_assembly: bool = False,
 ) -> RenderedPrompt:
     """参考视频单元的视频侧：与 Web 预览同一份请求投影与 renderer。"""
     try:
@@ -195,6 +198,7 @@ async def _render_reference_unit_video(
             episode=resolve_artifact_episode(project=project, script=script, script_filename=script_file),
             project_path=project_path,
             projection=projection,
+            prepare_assembly=prepare_assembly,
         )
     except (ValueError, TypeError, KeyError):
         logger.warning("参考视频单元 %s 的字段不合规，无法渲染预览", unit.get("unit_id"), exc_info=True)
@@ -206,6 +210,8 @@ async def _render_reference_unit_video(
         is_text_form=rendered["is_text_form"],
         warnings=tuple(rendered["warnings"]),
         references=tuple(rendered["references"]),
+        assembly=rendered["assembly"],
+        narrator_reference_missing=rendered["narrator_reference_missing"],
     )
 
 
@@ -215,6 +221,7 @@ async def preview_item_prompts(
     item_id: str,
     *,
     projects: ProjectManager | None = None,
+    prepare_assembly: bool = False,
 ) -> ItemPromptPreview:
     """渲染分镜条目或参考视频单元的最终提示词文本。
 
@@ -244,7 +251,9 @@ async def preview_item_prompts(
             item_id=item_id,
             content_mode=content_mode,
             storyboard_image=RenderedPrompt(unavailable="storyboard_script_required"),
-            video=await _render_reference_unit_video(project, script, item, project_path, script_file),
+            video=await _render_reference_unit_video(
+                project, script, item, project_path, script_file, prepare_assembly=prepare_assembly,
+            ),
         )
     # 声音绑定按项目当前的视频能力档解析（非 drama 或无声一律 None），与执行期同一判据。
     video_facts = await storyboard_video_request_facts(project)

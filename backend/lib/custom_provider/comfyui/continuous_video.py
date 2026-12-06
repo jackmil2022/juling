@@ -259,7 +259,7 @@ class _Run:
                     media.setdefault(key, []).append(path.name)
             seed = self.request.seed if self.request.seed is not None else randbelow(_SEED_LIMIT)
             self.state = {"fingerprint": self.fingerprint, "media": media, "jobs": [None] * len(self.clips), "seed": seed,
-                          "video_size_version": 2}
+                          "video_size_version": 3}
             self.save()
         values = {}
         for key in _MEDIA_KEYS:
@@ -334,7 +334,7 @@ class _Run:
                 aspect_ratio=request.aspect_ratio, duration_seconds=clip.seconds, resolution=request.resolution,
                 media=media, seed=request.seed,
                 # 旧检查点的剩余片段须与已提交片段沿用同一宽高算法。
-                legacy_video_size=self.state.get("video_size_version") != 2)
+                video_size_version=self.state.get("video_size_version", 1))
             if director is None:
                 built = add_boundary_guides(built, bindings, seconds=clip.seconds, before=before, after=after)
             job = {"url": url, "id": None, "workflow_sha256": built.workflow_sha256}

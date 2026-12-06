@@ -1,6 +1,7 @@
 """参考生视频单元的最终提示词，使用当前请求投影的实发参考图与能力。"""
 
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,13 @@ from lib.prompts.minimax import (
     h3_reference_slot,
     is_minimax_h3_video,
 )
-from lib.script.reference_video.prompt_render import render_video_unit_prompt, resolve_reference_audio_paths
+from lib.script.reference_video.prompt_render import (
+    reference_prompt_assembly_revision,
+    render_video_unit_prompt,
+    resolve_reference_audio_paths,
+)
 from lib.script.reference_video.request_projection import NARRATOR_AUDIO_REQUIRED, ReferenceUnitRequestProjection
+from lib.script.reference_video.script_preview import derive_utterances
 from lib.script.reference_video.voice_settings import VoiceRenderSettings
 
 
@@ -73,6 +79,7 @@ def reference_prompt_preview_facts(
     episode: int,
     project_path: Path,
     projection: ReferenceUnitRequestProjection,
+    prepare_assembly: bool = False,
 ) -> dict[str, Any]:
     """只读渲染；时长待确认不妨碍查看文本，其他投影阻断项显式显示为不可用。
 
@@ -85,6 +92,8 @@ def reference_prompt_preview_facts(
         "unavailable_params": {},
         "is_text_form": True,
         "references": [],
+        "assembly_source": None,
+        "assembly": None,
         "narrator_reference_missing": any(problem.code == NARRATOR_AUDIO_REQUIRED for problem in projection.problems),
         "warnings": [],
     }
@@ -125,6 +134,7 @@ def reference_prompt_preview_facts(
         model=request_facts.model_id,
         h3_director=request_facts.h3_director,
         has_continuity=request_facts.h3_pika and bool(neighbors),
+        prepare_assembly=prepare_assembly,
     )
     result["references"] = [
         {
@@ -145,6 +155,25 @@ def reference_prompt_preview_facts(
     )
     result["references"].extend(neighbors)
     result["text"] = format_video_preview_media(rendered.prompt, result["references"], request_facts)
+    result["assembly_source"] = rendered.assembly_source
+    if prepare_assembly and not result["narrator_reference_missing"] and not unit.get("pending_authoring"):
+        result["assembly"] = {
+            "basis": rendered.assembly_basis,
+            "revision": reference_prompt_assembly_revision(unit),
+            "source": unit["text"],
+            "duration_seconds": unit["duration_seconds"],
+            "request_duration_seconds": projection.request_duration.seconds,
+            "model": request_facts.model_id,
+            "h3": request_facts.h3_director or is_minimax_h3_video(request_facts.model_id),
+            "h3_director": request_facts.h3_director,
+            "voice_mode": "silent" if voice_settings.is_silent else voice_settings.voice_consistency,
+            "reference_audio_bindings": [
+                {"speaker": speaker, "image_index": target + 1 if target is not None else None}
+                for speaker, target in zip(rendered.audio_speakers, rendered.audio_speaker_reference_index, strict=True)
+            ],
+            "utterances": [asdict(mark) for mark in derive_utterances(unit["text"])[0]],
+            "automatic_prompt": rendered.automatic_prompt,
+        }
     editable = render_video_unit_prompt(
         unit,
         project,
@@ -183,6 +212,7 @@ def render_reference_prompt_preview(
         projection=projection,
     )
     params = result.pop("unavailable_params")
+    result.pop("assembly")
     if result["unavailable"] is not None:
         result["unavailable"] = render_message(result["unavailable"], params, translate, names)
     result["warnings"] = [

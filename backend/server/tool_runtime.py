@@ -1492,6 +1492,7 @@ class PromptPreviewRequest(BaseModel):
 
     script: str = Field(min_length=1, description="剧本纯文件名（不含目录），如 episode_1.json")
     item_id: str = Field(min_length=1, description="条目 id（segment_id / scene_id / shot_id / unit_id），如 E1S01")
+    prepare_assembly: bool = Field(default=False, description="返回参考生视频单元的拼装素材与版本")
 
 
 async def get_prompt_preview(
@@ -1513,7 +1514,8 @@ async def get_prompt_preview(
         if problem := await migration_gate(scope, services):
             return ToolOutcome(problem=problem)
         preview = await preview_item_prompts(
-            scope.project_name, filename, request.value.item_id, projects=services.projects
+            scope.project_name, filename, request.value.item_id, projects=services.projects,
+            prepare_assembly=request.value.prepare_assembly,
         )
     except ScriptItemNotFound:
         return ToolOutcome(problem=ToolProblem("item_not_found", f"剧本中不存在条目 {request.value.item_id}"))

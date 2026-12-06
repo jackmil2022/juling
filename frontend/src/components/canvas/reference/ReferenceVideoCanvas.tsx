@@ -90,6 +90,8 @@ import type {
 import { itemPositionLabel } from "@/utils/episode-display";
 import { ItemPositionOfTotal } from "@/components/shared/episode-item/ItemPositionOfTotal";
 import { stepAnchor } from "@/utils/move-anchor";
+import { assembleVideoPromptCommand } from "@/components/shared/agent-skill-command";
+import { useAssistantStore } from "@/stores/assistant-store";
 
 export interface ReferenceVideoCanvasProps extends EpisodeCanvasContext {
   projectName: string;
@@ -981,6 +983,11 @@ export function ReferenceVideoCanvas({
       actualCost={actualCost}
       // 正文有未保存修改时先保存再生成，生成用的是服务端上的正文
       onGenerate={edit ? (id) => void edit.saveAndGenerate(() => handleGenerate(id)) : onGenerateVoid}
+      onAssemblePrompt={edit ? async (id) => {
+        if (edit.dirty && !await edit.save()) return;
+        useAssistantStore.getState().requestAgentMessage(projectName, assembleVideoPromptCommand(episode, id));
+        useAppStore.getState().setAssistantPanelOpen(true);
+      } : undefined}
       saveFirst={edit?.dirty}
       saving={edit?.status === "saving"}
       generationBlocked={Boolean(selected?.needs_replan)}

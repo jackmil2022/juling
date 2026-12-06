@@ -7,14 +7,20 @@
 
 ## 角色心声
 
-- 明确属于某个角色、但没有说出口的内心独白，写成该角色的 `off-screen voiceover`，不要写成角色对话或无归属的叙述旁白。
-- 角色身份与 `private inner monologue` 说明放在 `<d>` 外；`<d>` 内只放原文发声内容。每段后明确该角色嘴唇始终闭合，例如：
+- 明确属于某个角色、但没有说出口的内心独白，使用官方固定句式 `says in an off-screen voiceover`，沿用角色自己的发声者编号和音色。
+- 角色身份、私密内心活动与声音描述放在 `<d>` 外；`<d>` 内只放语言标签和原文发声内容。每段 `</d>` 后立即明确该角色嘴唇始终闭合，例如：
 
   ```text
-  Xu Yu (S1)'s private inner monologue is heard as an off-screen voiceover: <d>[Chinese] 完了，被发现了。</d> while Xu Yu's lips remain completely closed.
+  Xu Yu (S1), expressing a private inner thought, says in an off-screen voiceover: <d>[Chinese] 完了，被发现了。</d> while Xu Yu's lips remain completely closed.
   ```
 
 - 只在原文或上下文能明确确定心声主体时绑定角色；不能仅凭同场出现或镜头位置猜说话人。主体不明时保留无归属 voiceover，或向用户确认。对白、心声和旁白内容及标点逐字保留。
+
+## 声音与发声控制
+
+- 所有对白、心声、旁白和歌词在对应镜头的 `<d>` 内逐字保留，一句只发声一次，并在所属时间段内完成。无发声事件的时段保持无语言声。明确要求跨镜头连续发声时遵循官方 `<scenetrans>` 规则。
+- `overall_soundscape` 仅概述全片环境声、物理动作声及非语言人声。多人场景用低音量的非语言背景声和具体物理声音交代氛围，避免含义不确定的持续人声、交谈、叫卖提示。实际语言内容放在对应镜头的发声事件内。
+- 配音居前，环境声与音效居后。供角色参考的音频仅指导音色及表达方式，台词以目标 `<d>` 原文为准。仅在用户明确要求直接复用音轨时保留其指定内容。
 
 中文示例用于对照阅读。固定英文格式、模型字段、参考标签及画面文字或对白等逐字内容按原文保留。实际生成沿用剧灵的字段和项目语言约定。
 

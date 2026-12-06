@@ -3,6 +3,11 @@ import type { DraftDocType } from "@/types/reference-video";
 
 const SKILL_COMMAND = "/h3-prompt-writing";
 const SCRIPT_PLANNING_COMMAND = "/script-planning";
+const ASSEMBLE_VIDEO_PROMPT_COMMAND = "/assemble-video-prompt";
+
+export function assembleVideoPromptCommand(episode: number, unitId: string): string {
+  return `${ASSEMBLE_VIDEO_PROMPT_COMMAND} ${JSON.stringify({ episode_id: episode, unit_id: unitId })}`;
+}
 
 type ScriptSkillTask = { episode_id: number; instructions?: string } & (
   | { mode: "plan"; replan?: boolean; replace_pending?: boolean }
@@ -72,6 +77,13 @@ export function presentSkillCommand(original: string, t: TFunction): SkillComman
 
   if (firstLine === projectMigrationCommand || firstLine === "/repair-project-migration") {
     return present(t("dashboard:skill_task_migration"));
+  }
+
+  if (firstLine.startsWith(`${ASSEMBLE_VIDEO_PROMPT_COMMAND} `)) {
+    const task = readArguments(firstLine.slice(ASSEMBLE_VIDEO_PROMPT_COMMAND.length + 1));
+    if (!task || typeof task.episode_id !== "number" || typeof task.unit_id !== "string") return null;
+    const episode = t("dashboard:skill_task_episode_id", { id: task.episode_id });
+    return present(`${t("dashboard:reference_assemble_prompt")} (${episode}, ${task.unit_id})`);
   }
 
   const planning = /^(?:\/episode-planning|\/h3-prompt-writing episodes|\/plan-episodes) (plan|continue|repartition|clean|gap|replan|replan-continue)(?: (.+))?$/.exec(firstLine);
