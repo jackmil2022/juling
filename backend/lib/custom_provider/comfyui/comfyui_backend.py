@@ -73,6 +73,8 @@ MEDIA_TYPE = "video"
 class ComfyuiVideoBackend(ProviderJobIdPersistenceMixin):
     """把一份 ComfyUI 端点定义跑成一个分镜视频。"""
 
+    requires_original_images = True
+
     def __init__(
         self,
         *,

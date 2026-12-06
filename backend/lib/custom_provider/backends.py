@@ -118,6 +118,10 @@ class CustomImageBackend:
         return self._model
 
     @property
+    def requires_original_images(self) -> bool:
+        return getattr(self._delegate, "requires_original_images", False) is True
+
+    @property
     def capabilities(self) -> set[ImageCapability]:
         return self._delegate.capabilities
 
@@ -293,6 +297,10 @@ class CustomVideoBackend:
     @property
     def model(self) -> str:
         return self._model
+
+    @property
+    def requires_original_images(self) -> bool:
+        return getattr(self._delegate, "requires_original_images", False) is True
 
     @property
     def video_capabilities(self) -> VideoCapabilities:

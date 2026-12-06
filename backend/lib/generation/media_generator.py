@@ -603,30 +603,21 @@ class MediaGenerator:
         total, single = await self._config.reference_payload_limits(provider_id)
         return PayloadLimits(total_max_bytes=total, single_max_bytes=single)
 
-    async def _run_with_reference_compression(
+    async def _submit_with_reference_images(
         self,
         *,
         specs: "list[ReferenceSpec]",
         provider_id: str | None,
-        build_and_call: "Callable[[list[CompressedRef]], Awaitable[Any]]",
+        build_and_call: Callable[[list[Path]], Awaitable[Any]],
+        requires_original_images: bool,
         before_submit: Callable[[], Awaitable[None]] | None = None,
         provider_resubmit_is_unsafe: Callable[[], bool] | None = None,
     ) -> Any:
-        """对参考上传副本做主动压缩 + 预检降档 + 被动 413 兜底，再调用 backend。
-
-        build_and_call 接收按原序合并好的 CompressedRef 列表（1:1 保数、含透传项），构造 provider
-        请求并返回 backend.generate 协程。无参考图时直接单次调用、不做降档（T2I/T2V 的 413 与
-        参考图无关，不应被误转成 floor 错误）。
-        """
-        from lib.references.reference_compression import (
-            LADDER_STEPS,
-            ReferencePayloadFloorError,
-            compressed_reference_payload,
-        )
+        """按原顺序提交参考图。要求原图的后端直接使用源文件，其余按字节预算压缩并处理 413。"""
 
         submit_boundary_crossed = False
 
-        async def _call_once(compressed: "list[CompressedRef]") -> Any:
+        async def _call_once(paths: list[Path]) -> Any:
             nonlocal submit_boundary_crossed
             report_stage("requesting_media")
             if not submit_boundary_crossed:
@@ -635,10 +626,16 @@ class MediaGenerator:
                 submit_boundary_crossed = True
                 if before_submit is not None:
                     await before_submit()
-            return await build_and_call(compressed)
+            return await build_and_call(paths)
 
-        if not specs:
-            return await _call_once([])
+        if requires_original_images or not specs:
+            return await _call_once([spec.source for spec in specs])
+
+        from lib.references.reference_compression import (
+            LADDER_STEPS,
+            ReferencePayloadFloorError,
+            compressed_reference_payload,
+        )
 
         limits = await self._reference_limits(provider_id)
         step = 0
@@ -659,7 +656,7 @@ class MediaGenerator:
                 await run_sync_transaction(_enter)
                 landed, compressed = entered[0]
                 try:
-                    return await _call_once(compressed)
+                    return await _call_once([ref.path for ref in compressed])
                 except Exception as e:
                     if not _is_413(e) or (provider_resubmit_is_unsafe is not None and provider_resubmit_is_unsafe()):
                         raise
@@ -777,15 +774,14 @@ class MediaGenerator:
                 from lib.references.reference_compression import ReferenceSpec, RefRole
 
                 image_backend = self._image_backend
-                # 所有图像参考图都走数组角色（完整基线 + 降档梯子 + 字节预算）。
                 specs = [ReferenceSpec(source=Path(r.path), role=RefRole.ARRAY) for r in ref_images]
 
-                def _call_image(compressed: "list[CompressedRef]"):
+                def _call_image(paths: list[Path]):
                     return image_backend.generate(
                         ImageGenerationRequest(
                             prompt=prompt,
                             output_path=backend_output_path,
-                            reference_images=[ReferenceImage(path=str(c.path)) for c in compressed],
+                            reference_images=[ReferenceImage(path=str(path)) for path in paths],
                             aspect_ratio=aspect_ratio,
                             image_size=image_size,
                             quality=quality,
@@ -793,10 +789,11 @@ class MediaGenerator:
                         )
                     )
 
-                result = await self._run_with_reference_compression(
+                result = await self._submit_with_reference_images(
                     specs=specs,
                     provider_id=self._image_provider_id,
                     build_and_call=_call_image,
+                    requires_original_images=getattr(image_backend, "requires_original_images", False) is True,
                     before_submit=before_submit,
                 )
                 call.success(result)
@@ -1192,8 +1189,7 @@ class MediaGenerator:
             from lib.backends.video_backends.registry import backend_metered_usage
 
             video_backend = self._video_backend
-            # FRAME（start/end 帧，永不缩尺寸）+ ARRAY（参考数组，完整梯子）按已知序位组织成
-            # specs（见 lib/backends/video_frame_slots.py），压缩后按 index 还原回三个请求字段。
+            # 按槽位索引还原首帧、尾帧和参考图，参考图序位与素材引用和音频目标对齐。
             specs = slot_plan.specs
             start_spec_idx = slot_plan.start_index
             end_spec_idx = slot_plan.end_index
@@ -1206,14 +1202,10 @@ class MediaGenerator:
                 nonlocal provider_resubmit_unsafe
                 provider_resubmit_unsafe = True
 
-            def _call_video(compressed: "list[CompressedRef]"):
-                start_arg = compressed[start_spec_idx].path if start_spec_idx is not None else None
-                end_arg = compressed[end_spec_idx].path if end_spec_idx is not None else None
-                # 数组参考图恒在 specs 末段（append start/end 之后），故 [ref_start_idx:] 精确取它们；
-                # 无可压缩数组项时回落原 reference_images（保留 None / [] 语义）。
-                ref_arg = (
-                    [c.path for c in compressed[ref_start_idx:]] if ref_start_idx is not None else reference_images
-                )
+            def _call_video(paths: list[Path]):
+                start_arg = paths[start_spec_idx] if start_spec_idx is not None else None
+                end_arg = paths[end_spec_idx] if end_spec_idx is not None else None
+                ref_arg = paths[ref_start_idx:] if ref_start_idx is not None else reference_images
                 request = VideoGenerationRequest(
                     prompt=prompt,
                     output_path=backend_output_path,
@@ -1256,10 +1248,11 @@ class MediaGenerator:
                         version_metadata.update(checkpoint_metadata)
 
             try:
-                result = await self._run_with_reference_compression(
+                result = await self._submit_with_reference_images(
                     specs=specs,
                     provider_id=self._video_provider_id,
                     build_and_call=_call_video,
+                    requires_original_images=getattr(video_backend, "requires_original_images", False) is True,
                     before_submit=_before_first_submit if before_submit is not None else None,
                     provider_resubmit_is_unsafe=lambda: provider_resubmit_unsafe,
                 )

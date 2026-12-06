@@ -64,6 +64,8 @@ class ComfyuiImageBackend:
     轮询 ``/history`` 到终态后按 ``output`` 绑定取产物下载入库。
     """
 
+    requires_original_images = True
+
     def __init__(
         self,
         *,
