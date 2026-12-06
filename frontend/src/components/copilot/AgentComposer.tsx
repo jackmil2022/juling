@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { ArrowUp, Loader2, Paperclip, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -9,7 +10,6 @@ import {
   AttachmentActions,
   AttachmentContent,
   AttachmentGroup,
-  AttachmentMedia,
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
@@ -311,9 +311,13 @@ export function AgentComposer({
                 <AttachmentGroup className="w-full">
                   {images.map((image, index) => (
                     <Attachment key={image.id} size="xs">
-                      <AttachmentMedia variant="image">
-                        <img src={image.dataUrl} alt="" />
-                      </AttachmentMedia>
+                      <ResolutionImage
+                        src={image.dataUrl}
+                        alt=""
+                        className="size-7 shrink-0 rounded-md object-cover"
+                        frameClassName="shrink-0"
+                        placement="beside"
+                      />
                       <AttachmentContent>
                         <AttachmentTitle>{t("chat_image_attachment", { index: index + 1 })}</AttachmentTitle>
                       </AttachmentContent>
@@ -421,7 +425,7 @@ export function AgentComposer({
           </DialogHeader>
           {/* 原图超高时只有这里滚动，内部没有可聚焦元素，键盘靠它自身聚焦后滚动 */}
           <DialogBody tabIndex={0} role="region" aria-label={t("chat_image_attachment", { index: (previewIndex ?? 0) + 1 })}>
-            {previewImage && <img src={previewImage.dataUrl} alt="" className="mx-auto block h-auto max-w-full rounded-md" />}
+            {previewImage && <ResolutionImage frameClassName="w-fit mx-auto" src={previewImage.dataUrl} alt="" className="mx-auto block h-auto max-w-full rounded-md" />}
           </DialogBody>
         </DialogContent>
       </Dialog>

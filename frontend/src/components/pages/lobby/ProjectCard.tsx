@@ -1,5 +1,6 @@
 /** 项目大厅的片目行。新手引导复用只读形态，保持演示外观与真实项目一致。 */
 
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { Link } from "wouter";
 import { ROUTE_APP_PROJECTS } from "@/app-routes";
 import { Clapperboard, Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
@@ -135,7 +136,7 @@ function Poster({ project }: { project: ProjectSummary }) {
   return (
     <div className="relative grid aspect-video w-16 shrink-0 place-items-center overflow-hidden rounded-sm bg-muted sm:w-24">
       {project.thumbnail ? (
-        <img
+        <ResolutionImage frameClassName="absolute inset-0"
           src={posterSrc(project.thumbnail)}
           alt=""
           loading="lazy"

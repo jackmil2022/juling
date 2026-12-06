@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { cn } from "cn";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -50,7 +51,7 @@ export function ClipInspector({ projectName, clip, trimIgnored, thumbnail, video
   return (
     <div className="flex flex-col gap-3" data-testid="edit-clip-inspector">
       {thumbnail && (
-        <img
+        <ResolutionImage frameClassName="shrink-0"
           src={API.getFileUrl(projectName, thumbnail, thumbnailFp, { width: 320 })}
           alt=""
           decoding="async"

@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -123,7 +124,7 @@ function Thumbnail({
           {t("usage_image_missing")}
         </div>
       ) : (
-        <img
+        <ResolutionImage
           // 用量记录引用的图可能已被覆盖或删除，这里没有指纹可用：显式不带版本，走服务端的协商缓存
           src={API.getFileUrl(projectName, path, null, { width: 320 })}
           alt={itemIdsInEpisodeText(caption ?? path)}

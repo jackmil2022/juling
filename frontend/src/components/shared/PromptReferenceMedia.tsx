@@ -1,7 +1,10 @@
+import PreviewButton from "antd/es/button";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import { X, ZoomIn } from "lucide-react";
 import { API } from "@/api";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useProjectsStore } from "@/stores/projects-store";
 import type { PromptReference } from "@/types/script";
 
@@ -10,10 +13,9 @@ function ReferenceFile({ projectName, reference, label }: {
   reference: PromptReference;
   label: string;
 }) {
+  const { t } = useTranslation("dashboard");
   const fingerprint = useProjectsStore((s) => s.getAssetFingerprint(reference.path));
-  const src = API.getFileUrl(
-    projectName, reference.path, fingerprint, reference.kind === "image" ? { width: 160 } : undefined,
-  );
+  const src = API.getFileUrl(projectName, reference.path, fingerprint);
   if (reference.kind === "video") {
     const continuity = reference.role === "previous_video" || reference.role === "next_video" ? reference.role : null;
     const videoSrc = continuity ? `${src}${src.includes("?") ? "&" : "?"}continuity=${continuity}` : src;
@@ -22,7 +24,46 @@ function ReferenceFile({ projectName, reference, label }: {
   if (reference.kind === "audio") {
     return <audio src={src} controls preload="none" aria-label={label} className="w-full" />;
   }
-  return <img src={src} alt={label} loading="lazy" className="h-24 w-auto max-w-full rounded-md object-contain" />;
+  const thumbnail = API.getFileUrl(projectName, reference.path, fingerprint, { width: 160 });
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={(
+          <PreviewButton
+            type="text"
+            aria-label={t("image_fullscreen_preview", { name: label })}
+            className="focus-ring group"
+            style={{ display: "inline-block", maxWidth: "100%", height: "auto", padding: 0, border: 0, verticalAlign: "top" }}
+          />
+        )}
+      >
+        <ResolutionImage
+          src={thumbnail}
+          alt=""
+          loading="lazy"
+          className="block h-24 w-auto max-w-full rounded-md object-contain"
+          frameClassName="flex"
+        />
+        <span className="pointer-events-none absolute top-1 right-1 rounded-sm bg-black/80 p-1 text-white">
+          <ZoomIn aria-hidden className="size-4" />
+        </span>
+      </DialogTrigger>
+      <DialogContent size="viewer" className="dark">
+        <DialogHeader>
+          <DialogTitle>{label}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <ResolutionImage
+            src={src}
+            alt={label}
+            className="size-full min-h-0 object-contain"
+            frameClassName="size-full"
+            placement="below"
+          />
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function PromptReferenceMedia({ projectName, references, onRemove, disabled }: {

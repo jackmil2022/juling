@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -527,7 +528,7 @@ function TrialRunReport({
       {stalled && <p className="text-xs text-warn">{t("ce_cf_test_poll_stopped")}</p>}
       {artifactUrl &&
         (run.media_type === "image" ? (
-          <img
+          <ResolutionImage frameClassName="w-full"
             src={artifactUrl}
             alt={t("ce_trial_artifact")}
             className="w-full rounded-lg border border-border bg-black object-contain"

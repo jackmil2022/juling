@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { DefaultComponents } from "streamdown";
+import { getImageResolution, ImageResolutionTag } from "@/components/shared/ResolutionImage";
 import { useOpenAppLink } from "@/hooks/useOpenAppLink";
 import { parseAppLink } from "@/utils/app-link";
 import { voidCall } from "@/utils/async";
@@ -12,6 +14,7 @@ import { voidCall } from "@/utils/async";
 
 interface LoadedStreamdown {
   Component: ComponentType<Record<string, unknown>>;
+  components: { [APP_LINK_TAG]: typeof AppLink; img: DefaultComponents["img"] };
   remarkPlugins: unknown[];
   rehypePlugins: unknown[];
 }
@@ -30,6 +33,7 @@ async function loadStreamdownComponent(): Promise<LoadedStreamdown | null> {
       if (!Comp) return null;
       return {
         Component: Comp as ComponentType<Record<string, unknown>>,
+        components: { [APP_LINK_TAG]: AppLink, img: withImageResolution(mod.defaultComponents.img) },
         // 引用保持稳定：Streamdown 按引用比较插件，变了会让已渲染的块全部重算。
         remarkPlugins: [...Object.values(mod.defaultRemarkPlugins), remarkAppLinks],
         rehypePlugins: buildRehypePlugins(mod.defaultRehypePlugins),
@@ -93,7 +97,28 @@ function AppLink({ href, children }: { href?: string; children?: ReactNode }) {
   );
 }
 
-const COMPONENTS = { [APP_LINK_TAG]: AppLink };
+function withImageResolution(Image: DefaultComponents["img"]) {
+  return function MarkdownImage(props: ComponentProps<DefaultComponents["img"]>) {
+    const [loaded, setLoaded] = useState<{
+      src: typeof props.src;
+      resolution: ReturnType<typeof getImageResolution>;
+    } | null>(null);
+    return (
+      <div
+        className="inline-flex max-w-full flex-col items-start"
+        onLoadCapture={(event) => {
+          if (event.target instanceof HTMLImageElement) {
+            setLoaded({ src: props.src, resolution: getImageResolution(event.target) });
+          }
+        }}
+        onErrorCapture={() => setLoaded(null)}
+      >
+        <Image {...props} />
+        <ImageResolutionTag overlay={false} resolution={loaded?.src === props.src ? (loaded?.resolution ?? null) : null} />
+      </div>
+    );
+  };
+}
 
 // ---------------------------------------------------------------------------
 // 键盘可达的横向滚动区：代码块与表格放不下时横向滚动，没有可聚焦的子元素，键盘用户要能
@@ -269,7 +294,7 @@ export function StreamMarkdown({ content, size = "default" }: StreamMarkdownProp
         remarkPlugins={streamdown.remarkPlugins}
         rehypePlugins={rehypePlugins}
         allowedTags={ALLOWED_TAGS}
-        components={COMPONENTS}
+        components={streamdown.components}
         translations={translations}
       >
         {String(content || "")}

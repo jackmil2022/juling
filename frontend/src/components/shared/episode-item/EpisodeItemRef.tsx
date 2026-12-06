@@ -2,6 +2,7 @@ import { cn } from "cn";
 
 import { API } from "@/api";
 import { useProjectsStore } from "@/stores/projects-store";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { itemIdWithinEpisode } from "@/utils/episode-display";
 import { episodeItemKind, isPositionedItemId, type EpisodeItemFacts } from "@/utils/episode-item";
@@ -54,7 +55,7 @@ export function EpisodeItemRefView({
   return (
     <span className={cn("inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle", className)}>
       {item.thumbnail ? (
-        <span className="relative inline-flex h-6 w-10 shrink-0 overflow-hidden rounded-sm bg-muted">
+        <span className="relative inline-flex shrink-0">
           <ItemThumbnail path={item.thumbnail} projectName={projectName} />
           <ItemPositionBadge position={item.position} kind={kind} overlay />
         </span>
@@ -73,12 +74,13 @@ function ItemThumbnail({ path, projectName }: { path: string; projectName?: stri
   const fingerprint = useProjectsStore((s) => (project === s.currentProjectName ? s.getAssetFingerprint(path) : null));
   if (!project) return null;
   return (
-    <img
+    <ResolutionImage
       src={API.getFileUrl(project, path, fingerprint, { width: 160 })}
       alt=""
       loading="lazy"
       decoding="async"
-      className="size-full object-cover"
+      className="h-6 w-10 shrink-0 rounded-sm bg-muted object-cover"
+      placement="beside"
     />
   );
 }

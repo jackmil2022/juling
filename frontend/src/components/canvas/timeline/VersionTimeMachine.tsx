@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Download, History, Loader2, Trash2 } from "lucide-react";
@@ -245,7 +246,7 @@ function VersionDetail({
               getImagePreviewHeightClass(resourceType),
             )}
           >
-            <img
+            <ResolutionImage frameClassName="w-full max-h-full"
               src={info.file_url}
               alt={t("version_preview_alt", { version: info.version })}
               className="max-h-full w-full object-contain"

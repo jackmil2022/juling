@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, Check, ExternalLink, MapPin, Puzzle, SearchIcon, User } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -431,7 +432,7 @@ function Row({ row, selected, onToggle, projectName }: RowProps) {
       )}
     >
       {showImage ? (
-        <img
+        <ResolutionImage frameClassName="shrink-0" placement="beside"
           src={API.getFileUrl(projectName, row.thumbPath!, sheetFp, { width: 160 })}
           alt=""
           loading="lazy"

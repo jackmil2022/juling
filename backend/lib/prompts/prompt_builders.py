@@ -46,7 +46,7 @@ def _asset_prompt(
 def build_character_prompt(
     name: str, description: str, style: str = "", style_description: str = "", *, canvas_ratio: str = "16:9"
 ) -> str:
-    """角色资产图包含带颈肩的正脸特写与全身三视图，版式适配画布。"""
+    """角色资产图包含正脸大特写、不含头部的正视图及完整侧视图和背视图。"""
     width, _, height = canvas_ratio.partition(":")
     wide = not (width.isdecimal() and height.isdecimal()) or int(width) >= 1.5 * int(height)
     return _asset_prompt("character", name, description, style, style_description, wide=wide)

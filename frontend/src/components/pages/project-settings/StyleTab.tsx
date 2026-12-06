@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,7 +72,7 @@ function CurrentStyle({ value: style }: { value: ProjectStyle }) {
     <div className="flex min-w-0 items-center gap-3">
       <div className="grid h-18 w-13.5 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted">
         {thumbnail ? (
-          <img src={thumbnail} alt="" className="size-full object-cover" />
+          <ResolutionImage frameClassName="size-full" src={thumbnail} alt="" className="size-full object-cover" />
         ) : (
           <ImageOff aria-hidden className="size-4 text-muted-foreground" />
         )}

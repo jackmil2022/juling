@@ -1,4 +1,5 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { cn } from "cn";
 import { AlertTriangle, AudioLines, Captions, Loader2, Magnet, Maximize, Music2, Redo2, Scissors, Trash2, Undo2, Upload, Video, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 import {
@@ -846,12 +847,14 @@ function MediaBlockEditor({ target, duration, bgmSpans, saving, onSave, onClose 
 function UnusedUnitThumbnail({ projectName, path }: { projectName: string; path: string }) {
   const fingerprint = useProjectsStore((s) => s.getAssetFingerprint(path));
   return (
-    <img
+    <ResolutionImage
       src={API.getFileUrl(projectName, path, fingerprint, { width: 160 })}
       alt=""
       loading="lazy"
       decoding="async"
       className="h-4 w-7 rounded-xs object-cover"
+      frameClassName="shrink-0"
+      placement="beside"
     />
   );
 }

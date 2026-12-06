@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
@@ -142,7 +143,7 @@ export function AssetOriginalsField({
                 aria-label={t("assets:view_image", { name: altOf(index) })}
                 className="focus-ring block overflow-hidden rounded-md border border-border"
               >
-                <img
+                <ResolutionImage placement="below"
                   src={url}
                   alt={altOf(index)}
                   className={multiple ? "size-16 object-cover" : "h-28 w-auto max-w-full object-cover"}

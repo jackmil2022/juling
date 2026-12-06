@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -53,7 +54,7 @@ function TemplateCard({ thumbnail, label, tagline, isSelected, isDefault, defaul
       )}
     >
       {!broken && (
-        <img
+        <ResolutionImage frameClassName="size-full"
           src={thumbnail}
           alt=""
           width={240}
@@ -167,7 +168,7 @@ export function StylePicker({ value, onChange }: StylePickerProps) {
           <p className="text-sm text-muted-foreground">{t("templates:tab_custom_desc")}</p>
           {preview ? (
             <div className="relative overflow-hidden rounded-lg border border-border">
-              <img src={preview} alt={t("templates:upload_reference")} className="h-48 w-full object-cover" />
+              <ResolutionImage frameClassName="w-full" src={preview} alt={t("templates:upload_reference")} className="h-48 w-full object-cover" />
               <div className="absolute top-2 right-2">
                 <Button variant="secondary" size="icon-sm" onClick={handleClearUpload} aria-label={t("common:remove")}>
                   <X />

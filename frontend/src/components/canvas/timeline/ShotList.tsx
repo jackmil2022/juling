@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, SearchIcon } from "lucide-react";
@@ -263,7 +264,7 @@ export function ShotList({
                       )}
                     >
                       {sbUrl ? (
-                        <img src={sbUrl} alt="" className="size-full object-cover" loading="lazy" decoding="async" />
+                        <ResolutionImage frameClassName="size-full" src={sbUrl} alt="" className="size-full object-cover" loading="lazy" decoding="async" />
                       ) : null}
                       <ItemPositionBadge position={positionById.get(id) ?? null} kind="shot" overlay />
                     </span>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /**
@@ -33,7 +34,15 @@ export function AssetImageDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          {shown && <img src={shown} alt={alt} className="mx-auto max-h-[70dvh] w-auto max-w-full object-contain" />}
+          {shown && (
+            <ResolutionImage
+              src={shown}
+              alt={alt}
+              className="max-h-[70dvh] w-auto max-w-full object-contain"
+              frameClassName="w-full"
+              placement="below"
+            />
+          )}
         </DialogBody>
       </DialogContent>
     </Dialog>

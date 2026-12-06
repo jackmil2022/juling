@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useState, type ComponentType } from "react";
 import { MapPin, Puzzle, User } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -70,7 +71,7 @@ function RefPreview({
   return (
     <div className="flex items-start gap-2.5">
       {sheetPath ? (
-        <img
+        <ResolutionImage frameClassName="shrink-0"
           src={API.getFileUrl(projectName, sheetPath, sheetFp, { width: 320 })}
           alt={displayName}
           decoding="async"
@@ -119,11 +120,12 @@ export function RefThumbnail({
   const showImage = !!sheetPath && errorKey !== currentKey;
 
   const thumb = showImage ? (
-    <img
+    <ResolutionImage
       src={API.getFileUrl(projectName, sheetPath, sheetFp, { width: 160 })}
       alt={formatReferenceName(name)}
       loading="lazy"
       decoding="async"
+      placement="beside"
       className={cn("size-7 border-2 border-background object-cover", meta.shape)}
       onError={() => setErrorKey(currentKey)}
     />
@@ -138,11 +140,11 @@ export function RefThumbnail({
     </span>
   );
 
-  if (!asset) return <span className="relative inline-block">{thumb}</span>;
+  if (!asset) return <span className="relative inline-flex shrink-0">{thumb}</span>;
 
   return (
     <HoverCard>
-      <HoverCardTrigger render={<span className="relative inline-block" />} delay={300}>
+      <HoverCardTrigger render={<span className="relative inline-flex shrink-0" />} delay={300}>
         {thumb}
       </HoverCardTrigger>
       <HoverCardContent className="w-104 max-w-[calc(100dvw-1.5rem)]">

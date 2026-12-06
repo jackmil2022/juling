@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useRef, useState } from "react";
 import { isResourceBusy } from "@/stores/tasks-store";
 import { ImageIcon, Film, Trash2 } from "lucide-react";
@@ -162,7 +163,7 @@ export function MediaCard({
         kind === "storyboard" ? (
           <PreviewableImageFrame src={assetUrl} alt={`${itemLabel} ${title}`}>
             <AspectFrame ratio={aspectRatio}>
-              <img
+              <ResolutionImage frameClassName="size-full"
                 src={assetUrl}
                 srcSet={storyboardSrcSet}
                 sizes="(min-width: 1280px) 720px, 640px"

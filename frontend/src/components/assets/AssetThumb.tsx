@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "cn";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 
 /** 资产图缩略：16:9 底框，图片完整显示不裁切；没有图时显示占位。 */
 export function AssetThumb({
@@ -17,7 +18,7 @@ export function AssetThumb({
   return (
     <div className={cn("flex aspect-video items-center justify-center overflow-hidden bg-muted text-muted-foreground", className)}>
       {imageUrl ? (
-        <img src={imageUrl} alt={alt} loading="lazy" decoding="async" className="size-full object-contain" />
+        <ResolutionImage src={imageUrl} alt={alt} loading="lazy" decoding="async" className="size-full object-contain" frameClassName="size-full" />
       ) : (
         fallback
       )}

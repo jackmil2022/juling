@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ZoomIn } from "lucide-react";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -48,7 +49,7 @@ export function PreviewableImageFrame({ src, alt, children }: PreviewableImageFr
               <DialogTitle>{alt}</DialogTitle>
             </DialogHeader>
             <DialogBody>
-              <img src={src} alt={alt} className="size-full object-contain" />
+              <ResolutionImage src={src} alt={alt} className="size-full object-contain" frameClassName="size-full" />
             </DialogBody>
           </DialogContent>
         </Dialog>

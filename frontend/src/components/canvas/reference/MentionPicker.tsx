@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { assetColor } from "./asset-colors";
 import { Popover, PopoverContent } from "@/components/ui/popover";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { API } from "@/api";
 import { useProjectsStore } from "@/stores/projects-store";
 import { formatReferenceName, normalizeAssetName, splitDerivativeReference } from "@/utils/reference-mentions";
@@ -289,10 +290,12 @@ export function MentionPicker({
                         }`}
                       >
                         {thumbUrl ? (
-                          <img
+                          <ResolutionImage
                             src={thumbUrl}
                             alt=""
                             aria-hidden="true"
+                            placement="beside"
+                            frameClassName="shrink-0"
                             loading="lazy"
                             decoding="async"
                             className={`size-7 shrink-0 rounded-sm border object-cover ${palette.borderClass}`}

@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useCallback, useId, useMemo, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import type { TFunction } from "i18next";
@@ -405,7 +406,7 @@ export function EndpointTestSection({ definition, providers }: EndpointTestSecti
                     </p>
                   )}
                   {artifactUrl && run.media_type === "image" ? (
-                    <img
+                    <ResolutionImage frameClassName="w-full"
                       src={artifactUrl}
                       alt={t("ce_trial_artifact")}
                       className="w-full rounded-lg border border-border bg-black object-contain"

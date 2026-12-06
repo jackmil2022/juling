@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -106,7 +107,7 @@ function ReferenceImages({
           const Icon = REF_ICON[ref.ref_type] ?? User;
           return (
             <li key={ref.path} className="flex w-16 flex-col gap-1">
-              <img
+              <ResolutionImage frameClassName="w-full"
                 src={API.getFileUrl(projectName, ref.path, fingerprints[ref.path] ?? null, { width: 160 })}
                 alt=""
                 loading="lazy"
@@ -428,7 +429,7 @@ export function GridPreviewPanel({
       </div>
 
       {imageUrl ? (
-        <img
+        <ResolutionImage frameClassName="justify-self-start"
           src={imageUrl}
           alt={t("grid_composite_image_alt")}
           width={imageBox.width}

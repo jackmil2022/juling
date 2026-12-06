@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Paperclip, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -89,7 +90,7 @@ export function MessageEditor({
                 <div className="flex flex-wrap gap-2 pt-1.5 pr-1.5">
                   {images.map(({ id, dataUrl }, index) => (
                     <div key={id} className="relative">
-                      <img
+                      <ResolutionImage placement="below"
                         src={dataUrl}
                         alt={t("message_edit_attachment", { index: index + 1, total: images.length })}
                         className="size-14 rounded-md border border-border object-cover"

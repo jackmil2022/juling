@@ -1,3 +1,4 @@
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -29,7 +30,7 @@ export function ChatImage({ src, index, variant = "thumbnail" }: ChatImageProps)
           />
         }
       >
-        <img
+        <ResolutionImage
           src={src}
           alt={alt}
           className={cn(
@@ -44,7 +45,7 @@ export function ChatImage({ src, index, variant = "thumbnail" }: ChatImageProps)
         </DialogHeader>
         {/* 原图超高时只有这里滚动，内部没有可聚焦元素，键盘靠它自身聚焦后滚动 */}
         <DialogBody tabIndex={0} role="region" aria-label={alt}>
-          <img src={src} alt={alt} className="mx-auto block h-auto max-w-full rounded-md" />
+          <ResolutionImage frameClassName="w-fit mx-auto" src={src} alt={alt} className="mx-auto block h-auto max-w-full rounded-md" />
         </DialogBody>
       </DialogContent>
     </Dialog>

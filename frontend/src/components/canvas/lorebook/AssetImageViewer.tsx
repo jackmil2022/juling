@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ImageOff, Loader2, PenLine, RotateCcw } from
 import { cn } from "cn";
 import { API, type VersionInfo } from "@/api";
 import { CrossfadeImage } from "@/components/canvas/shared/CrossfadeImage";
+import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import {
   AlertDialog,
@@ -360,7 +361,7 @@ function VersionStrip({
               )}
             >
               {v.file_url ? (
-                <img src={v.file_url} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                <ResolutionImage src={v.file_url} alt="" loading="lazy" className="aspect-video w-full object-cover" frameClassName="w-full" />
               ) : (
                 <span className="flex aspect-video w-full items-center justify-center text-muted-foreground">
                   <ImageOff aria-hidden className="size-4" />
