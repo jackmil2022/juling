@@ -35,8 +35,8 @@ class GenerateCharacterReferenceAudioRequest(BaseModel):
 
 
 async def generate_character_reference_audio(
-    scope: ProjectScope,
     request: ToolRequest[GenerateCharacterReferenceAudioRequest],
+    scope: ProjectScope,
     caller: CallerContext,
     services: Services,
 ) -> ToolOutcome[GenerationToolValue]:
