@@ -8,12 +8,13 @@
     "node": ">=24.12.0"
   },
   "scripts": {
-    "start": "electron ../desktop/main.cjs",
-    "dev": "electron ../desktop/main.cjs --dev",
+    "start": "electron desktop/main.cjs",
+    "dev": "electron desktop/main.cjs --dev",
     "typecheck": "tsc --noEmit",
     "build": "pnpm typecheck && vite build"
   },
   "dependencies": {
+    "@ant-design/cssinjs": "2.1.2",
     "@base-ui/react": "^1.8.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",

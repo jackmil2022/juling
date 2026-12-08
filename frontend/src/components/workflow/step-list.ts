@@ -11,7 +11,7 @@ import type {
   WorkflowPlan,
   WorkflowPlanStep,
 } from "@/types/workflow";
-import { ROUTE_APP_SETTINGS, settingsSectionPath, WORKSPACE_ROUTE_PRODUCTS, episodeEditViewPath } from "@/app-routes";
+import { ROUTE_APP_SETTINGS, settingsSectionPath, WORKSPACE_ROUTE_PRODUCTS, episodeEditViewPath } from "@/router/routes";
 import { episodesViewPath } from "@/components/canvas/episodes/episodes-view-model";
 import { draftSkillCommand, scriptSkillCommand } from "@/components/shared/agent-skill-command";
 import type { EpisodeSurface } from "@/stores/episode-surface-store";

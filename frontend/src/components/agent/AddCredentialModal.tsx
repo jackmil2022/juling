@@ -1,6 +1,7 @@
 import { Download, ExternalLink, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import Select from "antd/es/select";
 
 import { API } from "@/api";
 import { Button } from "@/components/ui/button";
@@ -363,14 +364,23 @@ export function AddCredentialModal({
             </div>
 
             <Field label={t("agent_protocol")} htmlFor="cred-protocol">
-              <select id="cred-protocol" value={form.protocol} onChange={(e) => {
-                form.setProtocol(e.target.value as "anthropic" | "openai");
-                invalidateDiscoveredModels();
-                invalidateDraftTest();
-              }} className="w-full rounded-md border bg-background px-3 py-2">
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
-              </select>
+              <Select<"anthropic" | "openai">
+                id="cred-protocol"
+                aria-label={t("agent_protocol")}
+                className="w-full"
+                value={form.protocol}
+                virtual={false}
+                options={[
+                  { value: "anthropic", label: "Anthropic" },
+                  { value: "openai", label: "OpenAI" },
+                ]}
+                getPopupContainer={(trigger: HTMLElement) => trigger.closest<HTMLElement>('[data-slot="dialog-content"]') ?? document.body}
+                onChange={(protocol) => {
+                  form.setProtocol(protocol);
+                  invalidateDiscoveredModels();
+                  invalidateDraftTest();
+                }}
+              />
             </Field>
 
             <Field label={t("display_name")} htmlFor="cred-name">

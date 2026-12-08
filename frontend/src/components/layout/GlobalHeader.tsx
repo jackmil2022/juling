@@ -2,7 +2,7 @@ import { startTransition, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { ChevronLeft, Download, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ROUTE_APP_PROJECTS, episodeEditViewPath } from "@/app-routes";
+import { ROUTE_APP_PROJECTS, episodeEditViewPath } from "@/router/routes";
 import { UsageHeaderEntry } from "@/components/usage/UsageHeaderEntry";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

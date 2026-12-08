@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { cn } from "cn";
 
-import { settingsSectionPath } from "@/app-routes";
+import { settingsSectionPath } from "@/router/routes";
 import { useShallow } from "zustand/react/shallow";
 
 import { API } from "@/api";

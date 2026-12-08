@@ -1,5 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
+import Tag from "antd/es/tag"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -33,6 +34,12 @@ function Badge({
   render,
   ...props
 }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return render
+    ? <PolymorphicBadge className={className} variant={variant} render={render} {...props} />
+    : <Tag data-slot="badge" data-variant={variant ?? undefined} className={cn("m-0", badgeVariants({ variant }), className)} {...props} />
+}
+
+function PolymorphicBadge({ className, variant, render, ...props }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
   return useRender({
     defaultTagName: "span",
     props: mergeProps<"span">(

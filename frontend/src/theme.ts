@@ -49,6 +49,10 @@ export function useThemePreference(): ThemePreference {
   return useSyncExternalStore(subscribe, getThemePreference);
 }
 
+export function useResolvedDarkTheme(): boolean {
+  return useSyncExternalStore(subscribe, () => document.documentElement.classList.contains("dark"));
+}
+
 /** 启动时调用一次：应用当前偏好，在跟随系统时随系统明暗实时切换，并跟随其他标签页改的偏好。 */
 export function initTheme() {
   applyTheme();
@@ -56,6 +60,6 @@ export function initTheme() {
     if (event.key === STORAGE_KEY || event.key === null) applyAndNotify();
   });
   if (typeof window.matchMedia === "function") {
-    window.matchMedia(SYSTEM_DARK_QUERY).addEventListener("change", applyTheme);
+    window.matchMedia(SYSTEM_DARK_QUERY).addEventListener("change", applyAndNotify);
   }
 }

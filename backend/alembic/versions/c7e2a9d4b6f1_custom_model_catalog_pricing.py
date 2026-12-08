@@ -105,7 +105,7 @@ def _stored_durations(raw: object) -> list[int] | None:
 
 def _endpoint_facts(endpoint: str, custom_endpoints: Mapping[int, tuple[str, str, object]]) -> tuple[str | None, Any]:
     """端点的媒体类型，以及 ComfyUI 端点的定义（其余端点为 ``None``）。端点已不存在时媒体类型为 ``None``。"""
-    from lib.custom_provider import is_custom_endpoint, parse_endpoint_key
+    from app.integrations.custom_provider import is_custom_endpoint, parse_endpoint_key
 
     if is_custom_endpoint(endpoint):
         try:
@@ -116,7 +116,7 @@ def _endpoint_facts(endpoint: str, custom_endpoints: Mapping[int, tuple[str, str
             return None, None
         kind, media_type, definition = row
         return media_type, (_as_json(definition) if kind == "comfyui" else None)
-    from lib.custom_provider.endpoints import endpoint_to_media_type
+    from app.integrations.custom_provider.endpoints import endpoint_to_media_type
 
     try:
         return endpoint_to_media_type(endpoint), None
@@ -134,13 +134,13 @@ def _migrated_overrides(
 ) -> dict[str, object]:
     """按 docs/adr/0106 把存量可选时长与最大输出 token 并入能力覆盖；已有的同名覆盖优先。"""
     from juling_catalog_core import TextFacts, VideoFacts
-    from lib.catalog.query import find_entry
-    from lib.custom_provider.duration_presets import infer_supported_durations
+    from app.services.catalog.query import find_entry
+    from app.integrations.custom_provider.duration_presets import infer_supported_durations
 
     merged = dict(overrides)
     if media_type == "video" and durations and "durations" not in merged:
         if comfyui_definition is not None:
-            from lib.custom_provider.comfyui.capabilities import default_supported_durations
+            from app.integrations.custom_provider.comfyui.capabilities import default_supported_durations
 
             try:
                 native = default_supported_durations(comfyui_definition)

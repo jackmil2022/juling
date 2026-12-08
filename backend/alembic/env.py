@@ -2,7 +2,7 @@
 
 Supports async engines (aiosqlite / asyncpg) by using run_sync().
 The database URL is read from the DATABASE_URL environment variable via
-lib.db.engine.get_database_url(), falling back to SQLite in projects/juling.db.
+app.db.engine.get_database_url(), falling back to SQLite in projects/juling.db.
 """
 
 import asyncio
@@ -13,11 +13,11 @@ from sqlalchemy import DateTime, String, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
-from lib.agent.agent_session_store.models import register_models as register_agent_session_models
-from lib.db.base import Base
-from lib.db.engine import get_database_url
-from lib.db.models import register_models as register_db_models
-from lib.db.upgrade_source import SourceRecorder
+from app.models.agent_session_store import register_models as register_agent_session_models
+from app.db.base import Base
+from app.db.engine import get_database_url
+from app.models import register_models as register_db_models
+from app.db.upgrade_source import SourceRecorder
 
 # 把全部 ORM 模型登记到 Base.metadata，否则 autogenerate 的对比范围取决于 import 链
 register_agent_session_models()
@@ -38,7 +38,7 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode (no DB connection required).
 
-    不支持：生成的脚本在别处执行，改写 revision 之前没法记下升级前的版本（``lib.db.upgrade_source``），
+    不支持：生成的脚本在别处执行，改写 revision 之前没法记下升级前的版本（``app.db.upgrade_source``），
     升级固化会把旧库当成新版本。
     """
     raise CommandError(

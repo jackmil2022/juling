@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from lib.db.migration_helpers import preserve_sqlite_indexes
+from app.db.migration_helpers import preserve_sqlite_indexes
 
 # revision identifiers, used by Alembic.
 revision: str = "c4a91f7d2b18"

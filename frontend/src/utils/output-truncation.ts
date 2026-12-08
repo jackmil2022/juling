@@ -1,5 +1,5 @@
 import { ApiRequestError } from "@/api/errors";
-import { providerSettingsPath } from "@/app-routes";
+import { providerSettingsPath } from "@/router/routes";
 import type { TaskItem } from "@/types";
 
 const CUSTOM_PROVIDER_PREFIX = "custom-";

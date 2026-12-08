@@ -14,7 +14,7 @@ import {
   EPISODE_VIEW_TIMELINE_PARAM,
   ROUTE_APP,
   WORKSPACE_ROUTE_EPISODES,
-} from "@/app-routes";
+} from "@/router/routes";
 
 export const LINK_TIMELINE_PARAM = EPISODE_VIEW_TIMELINE_PARAM;
 export const LINK_TIME_PARAM = "t";

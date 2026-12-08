@@ -18,7 +18,7 @@ import {
   WORKSPACE_ROUTE_PRODUCTS,
   WORKSPACE_ROUTE_PROPS,
   WORKSPACE_ROUTE_SCENES,
-} from "@/app-routes";
+} from "@/router/routes";
 import type {
   ProjectChange,
   ProjectChangeBatchPayload,

@@ -3,7 +3,7 @@ import { Check, ChevronRight, Copy, RotateCcw, Settings, TriangleAlert, Unplug }
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 
-import { settingsSectionPath } from "@/app-routes";
+import { settingsSectionPath } from "@/router/routes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FailureObservation } from "@/types";

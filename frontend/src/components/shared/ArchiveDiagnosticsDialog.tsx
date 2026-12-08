@@ -1,20 +1,13 @@
 import { AlertTriangle, ShieldAlert, Sparkles, type LucideIcon } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import AntModal from "antd/es/modal/Modal";
 import { cn } from "cn";
 import type { ArchiveDiagnostic } from "@/types";
 import type { DiagnosticSeverity } from "@/utils/severity-tone";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogBody } from "@/components/ui/dialog";
 
 interface DiagnosticsSection {
   key: string;
@@ -44,23 +37,28 @@ export function ArchiveDiagnosticsDialog({
   onClose,
 }: ArchiveDiagnosticsDialogProps) {
   const { t } = useTranslation("common");
+  const [open, setOpen] = useState(true);
   const visibleSections = sections.filter((s) => s.items.length > 0);
 
   if (visibleSections.length === 0) return null;
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <AntModal
+      open={open}
+      centered
+      width={672}
+      closable={false}
+      focusable={{ trap: true, focusTriggerAfterClose: true }}
+      mask={{ blur: false }}
+      onCancel={() => setOpen(false)}
+      afterClose={onClose}
+      title={<div>{title}<p className="mt-1 text-sm font-normal text-muted-foreground">{description}</p></div>}
+      footer={<Button onClick={() => setOpen(false)}>{t("close")}</Button>}
+      classNames={{ body: "flex min-h-0 flex-1", container: "flex max-h-[calc(100dvh-2rem)] flex-col" }}
+      styles={{ mask: { backgroundColor: "var(--scrim)" } }}
+      rootStyle={{ zIndex: "var(--z-overlay)" }}
     >
-      <DialogContent size="lg" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogBody>
+        <DialogBody className="p-0">
           <div className="flex flex-col gap-5">
             {visibleSections.map((section) => {
               const { icon: Icon, tone } = SEVERITY_STYLE[section.severity];
@@ -91,10 +89,6 @@ export function ArchiveDiagnosticsDialog({
             })}
           </div>
         </DialogBody>
-        <DialogFooter>
-          <DialogClose render={<Button />}>{t("close")}</DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </AntModal>
   );
 }

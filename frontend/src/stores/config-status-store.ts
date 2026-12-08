@@ -6,7 +6,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { API } from "@/api";
-import type { SettingsSection } from "@/app-routes";
+import type { SettingsSection } from "@/router/routes";
 import { useEndpointCatalogStore } from "./endpoint-catalog-store";
 
 // ---------------------------------------------------------------------------

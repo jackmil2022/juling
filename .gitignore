@@ -45,7 +45,7 @@ CLAUDE.local.md
 .codex/
 
 # Local Obsidian vault state and installed plugins
-agent/profile/.claude/.obsidian/
+backend/app/agent_harness/profile/.claude/.obsidian/
 agent_runtime_profile/.claude/.obsidian/
 
 # Frontend build artifacts
@@ -57,7 +57,7 @@ frontend/playwright-report/
 *.tsbuildinfo
 
 # Desktop FFmpeg runtime
-/desktop/ffmpeg/
+/frontend/desktop/ffmpeg/
 
 # Git backup
 .git.backup

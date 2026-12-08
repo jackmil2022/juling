@@ -9,7 +9,7 @@ import { EpisodeItemRefView } from "@/components/shared/episode-item/EpisodeItem
 import { cn } from "cn";
 
 import { API } from "@/api";
-import { providerSettingsPath } from "@/app-routes";
+import { providerSettingsPath } from "@/router/routes";
 import { Button } from "@/components/ui/button";
 import { InfoTip, InfoTipContent, InfoTipTrigger } from "@/components/ui/info-tip";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

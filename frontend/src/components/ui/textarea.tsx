@@ -1,4 +1,5 @@
 import * as React from "react"
+import AntTextArea, { type TextAreaRef } from "antd/es/input/TextArea"
 import { cn } from "cn"
 
 // 自动撑高：优先 CSS field-sizing: content，程序写入与宽度变化都由浏览器重排。
@@ -64,16 +65,17 @@ function Textarea({
   useFieldSizingFallback(innerRef, props.value)
 
   const setRef = React.useCallback(
-    (el: HTMLTextAreaElement | null) => {
+    (handle: TextAreaRef | null) => {
+      const el = handle?.resizableTextArea?.textArea ?? null
       innerRef.current = el
-      if (typeof ref === "function") ref(el)
+      if (typeof ref === "function") return ref(el)
       else if (ref) ref.current = el
     },
     [ref]
   )
 
   return (
-    <textarea
+    <AntTextArea
       ref={setRef}
       // 补 relative：与其他滚动容器一致写成定位元素（textarea 没有子元素，不影响布局）
       data-slot="textarea"

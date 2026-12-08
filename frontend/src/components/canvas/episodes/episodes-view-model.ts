@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { WORKSPACE_ROUTE_EPISODES } from "@/app-routes";
+import { WORKSPACE_ROUTE_EPISODES } from "@/router/routes";
 import type { EpisodeMeta, EpisodesView, EpisodesViewEpisode, EpisodesViewFile } from "@/types";
 
 /** 「分集」视图的查询参数：`upload` 打开上传对话框并预选方式，`episode` 选中一集，`create` 打开新建一集对话框。 */

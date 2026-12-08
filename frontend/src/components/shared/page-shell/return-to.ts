@@ -7,7 +7,7 @@ import {
   ROUTE_APP_PROJECTS,
   ROUTE_APP_SETTINGS,
   WORKSPACE_ROUTE_SETTINGS,
-} from "@/app-routes";
+} from "@/router/routes";
 import { DEMO_PROJECT_NAME } from "@/onboarding/demo-project";
 
 const RETURN_TO_KEY = "juling:returnTo";

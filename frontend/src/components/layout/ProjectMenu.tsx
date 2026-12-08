@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { ChevronsUpDown, LayoutGrid, Plus, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { API } from "@/api";
-import { ROUTE_APP_PROJECTS, projectSettingsPath } from "@/app-routes";
+import { ROUTE_APP_PROJECTS, projectSettingsPath } from "@/router/routes";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {

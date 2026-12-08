@@ -30,7 +30,7 @@ import {
   WORKSPACE_ROUTE_CHARACTERS,
   WORKSPACE_ROUTE_EPISODES,
   type SettingsSection,
-} from "@/app-routes";
+} from "@/router/routes";
 import { ONBOARDING_ANCHORS } from "./anchors";
 import { DEMO_PROJECT_NAME, DEMO_SCRIPTED_EPISODE } from "./demo-project";
 import type { TourStep } from "./tour";

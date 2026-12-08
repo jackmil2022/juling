@@ -1,11 +1,12 @@
+import SkeletonNode from "antd/es/skeleton/Node"
 import { cn } from "cn"
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+function Skeleton({ className }: Pick<React.ComponentProps<"div">, "className">) {
   return (
-    <div
-      data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-muted", className)}
-      {...props}
+    <SkeletonNode
+      active
+      className={cn("block", className)}
+      classNames={{ content: "size-full rounded-md" }}
     />
   )
 }

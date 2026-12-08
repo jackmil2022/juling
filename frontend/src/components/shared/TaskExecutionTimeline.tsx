@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { API } from "@/api";
-import { settingsSectionPath } from "@/app-routes";
+import { settingsSectionPath } from "@/router/routes";
 import type { TaskExecution } from "@/types/task";
 import { subscribeToTaskExecution } from "@/utils/task-execution-updates";
 

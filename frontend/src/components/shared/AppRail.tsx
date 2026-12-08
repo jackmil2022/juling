@@ -1,7 +1,7 @@
 import { Clapperboard, FolderKanban, Images, Settings } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
-import { ROUTE_APP_ASSETS, ROUTE_APP_PROJECTS, ROUTE_APP_SETTINGS } from "@/app-routes";
+import { ROUTE_APP_ASSETS, ROUTE_APP_PROJECTS, ROUTE_APP_SETTINGS } from "@/router/routes";
 import { BRAND } from "@/branding";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ONBOARDING_ANCHORS } from "@/onboarding/anchors";

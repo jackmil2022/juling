@@ -2,7 +2,7 @@ import { useImperativeHandle, useMemo, type Ref } from "react";
 import { Bot } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ImagePayload, TimelineEntry } from "@/types";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -80,15 +80,16 @@ function MessageFlowBody({ ref, onSubmitEdit, onRetryStartup }: MessageFlowProps
     // 加载期间留白，不闪一下空状态
     if (messagesLoading) return <div className="min-h-0 flex-1" />;
     return (
-      <Empty className="min-h-0 flex-1">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Bot aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>{t("start_chat_hint")}</EmptyTitle>
-          <EmptyDescription>{t("quick_skill_hint")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <Empty
+        className="min-h-0 flex-1"
+        image={<Bot aria-hidden />}
+        description={
+          <>
+            <EmptyTitle>{t("start_chat_hint")}</EmptyTitle>
+            <EmptyDescription>{t("quick_skill_hint")}</EmptyDescription>
+          </>
+        }
+      />
     );
   }
 

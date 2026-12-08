@@ -1,4 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import AntButton from "antd/es/button"
+import type { Ref } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -45,12 +47,40 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  render,
+  nativeButton,
+  focusableWhenDisabled,
+  type = "button",
+  ref,
+  style,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const classes = cn(buttonVariants({ variant, size, className }))
+  // Keep the render-prop contract for polymorphic triggers and disabled buttons that must remain focusable.
+  if (render || nativeButton === false || focusableWhenDisabled || typeof style === "function") {
+    return (
+      <ButtonPrimitive
+        data-slot="button"
+        className={classes}
+        render={render}
+        nativeButton={nativeButton}
+        focusableWhenDisabled={focusableWhenDisabled}
+        type={type}
+        ref={ref}
+        style={style}
+        {...props}
+      />
+    )
+  }
   return (
-    <ButtonPrimitive
+    <AntButton
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={classes}
+      htmlType={type}
+      ref={ref as Ref<HTMLButtonElement>}
+      style={style}
+      color={variant === "destructive" ? "danger" : variant === "default" || variant === "link" ? "primary" : "default"}
+      variant={variant === "default" ? "solid" : variant === "outline" ? "outlined" : variant === "link" ? "link" : variant === "ghost" ? "text" : "filled"}
       {...props}
     />
   )

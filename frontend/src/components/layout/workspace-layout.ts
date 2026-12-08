@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { WORKSPACE_ROUTE_EPISODES } from "@/app-routes";
+import { WORKSPACE_ROUTE_EPISODES } from "@/router/routes";
 
 /** 侧栏折叠后的图标栏宽度。 */
 export const SIDEBAR_RAIL_WIDTH = 56;

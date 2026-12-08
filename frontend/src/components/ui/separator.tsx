@@ -1,19 +1,16 @@
-import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
+import Divider from "antd/es/divider"
 import { cn } from "cn"
 
 function Separator({
   className,
   orientation = "horizontal",
   ...props
-}: SeparatorPrimitive.Props) {
+}: React.ComponentProps<"div"> & { orientation?: "horizontal" | "vertical" }) {
   return (
-    <SeparatorPrimitive
+    <Divider
       data-slot="separator"
       orientation={orientation}
-      className={cn(
-        "shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
-        className
-      )}
+      className={cn("m-0 shrink-0", orientation === "vertical" ? "h-auto self-stretch" : "w-full", className)}
       {...props}
     />
   )

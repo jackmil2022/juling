@@ -2,11 +2,11 @@ import { ResolutionImage } from "@/components/shared/ResolutionImage";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import AntTabs from "antd/es/tabs";
 import { Check, Upload, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DEFAULT_TEMPLATE_ID,
   getTemplatesByCategory,
@@ -153,17 +153,7 @@ export function StylePicker({ value, onChange }: StylePickerProps) {
     </div>
   );
 
-  return (
-    <Tabs value={activeTab} onValueChange={(tab: StyleTab) => handleTabChange(tab)}>
-      <TabsList>
-        <TabsTrigger value="live">{t("templates:category.live")}</TabsTrigger>
-        <TabsTrigger value="anim">{t("templates:category.anim")}</TabsTrigger>
-        <TabsTrigger value="custom">{t("templates:category.custom")}</TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="live" className="mt-2">{templateGrid("live")}</TabsContent>
-      <TabsContent value="anim" className="mt-2">{templateGrid("anim")}</TabsContent>
-      <TabsContent value="custom" className="mt-2">
+  const customPanel = (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">{t("templates:tab_custom_desc")}</p>
           {preview ? (
@@ -194,7 +184,22 @@ export function StylePicker({ value, onChange }: StylePickerProps) {
           />
           <p className="text-xs text-muted-foreground">{t("templates:supported_formats")}</p>
         </div>
-      </TabsContent>
-    </Tabs>
+  );
+
+  return (
+    <AntTabs
+      activeKey={activeTab}
+      onChange={(tab) => {
+        if (tab === "live" || tab === "anim" || tab === "custom") handleTabChange(tab);
+      }}
+      size="small"
+      destroyOnHidden
+      animated={false}
+      items={[
+        { key: "live", label: t("templates:category.live"), children: templateGrid("live") },
+        { key: "anim", label: t("templates:category.anim"), children: templateGrid("anim") },
+        { key: "custom", label: t("templates:category.custom"), children: customPanel },
+      ]}
+    />
   );
 }

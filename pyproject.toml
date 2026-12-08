@@ -46,7 +46,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "juling-market-core",
     "juling-catalog-core",
-    # 随包分发的 ffmpeg，经 backend/lib/infra/ffmpeg.py 的查找器取用；不依赖系统 ffmpeg / ffprobe。
+    # 随包分发的 ffmpeg，经 backend/app/utils/ffmpeg.py 的查找器取用；不依赖系统 ffmpeg / ffprobe。
     "imageio-ffmpeg>=0.6.0",
     "anthropic>=0.125.0,<1",
     "tos>=2.9.3",
@@ -57,7 +57,7 @@ dependencies = [
 ]
 
 [tool.uv.workspace]
-members = ["backend/packages/juling-market-core", "backend/packages/juling-catalog-core"]
+members = ["backend/app/services/market/core", "backend/app/services/catalog/core"]
 
 [tool.uv.sources]
 juling-market-core = { workspace = true }
@@ -68,8 +68,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-only-include = ["backend/lib", "backend/server", "agent/profile/.claude"]
+only-include = ["backend/app", "skills"]
+exclude = ["/backend/app/services/market/core", "/backend/app/services/catalog/core"]
 
 [tool.hatch.build.targets.wheel.sources]
 "backend" = ""
-"agent/profile" = "lib/agent/builtin_profile"
+"skills" = "app/agent_harness/profile/.claude/skills"

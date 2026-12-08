@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Bell, BellRing, CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useNowTick } from "@/hooks/useNowTick";
 import { useAppStore } from "@/stores/app-store";
@@ -100,15 +100,15 @@ export function WorkspaceNotifications({ onNavigate }: WorkspaceNotificationsPro
           )}
         </div>
         {notifications.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BellRing aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle>{t("no_notifications")}</EmptyTitle>
-              <EmptyDescription>{t("notifications_hint")}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <Empty
+            image={<BellRing aria-hidden />}
+            description={
+              <>
+                <EmptyTitle>{t("no_notifications")}</EmptyTitle>
+                <EmptyDescription>{t("notifications_hint")}</EmptyDescription>
+              </>
+            }
+          />
         ) : (
           <ul className="relative -mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto">
             {notifications.map((item) => (

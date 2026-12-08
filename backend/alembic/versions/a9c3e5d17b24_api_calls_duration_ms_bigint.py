@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from lib.db.migration_helpers import preserve_sqlite_indexes
+from app.db.migration_helpers import preserve_sqlite_indexes
 
 revision: str = "a9c3e5d17b24"
 down_revision: str | Sequence[str] | None = "015359a572fa"

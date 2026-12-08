@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { settingsSectionPath } from "@/app-routes";
+import { settingsSectionPath } from "@/router/routes";
 import { SecondaryRail } from "@/components/shared/master-detail/SecondaryRail";
 import type { AgentMemoryScope } from "@/types/agent-memory";
 

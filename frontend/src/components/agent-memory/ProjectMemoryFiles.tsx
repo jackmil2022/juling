@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { projectSettingsPath } from "@/app-routes";
+import { projectSettingsPath } from "@/router/routes";
 import { SecondaryRailList } from "@/components/shared/master-detail/SecondaryRail";
 import type { AgentMemoryScope } from "@/types/agent-memory";
 

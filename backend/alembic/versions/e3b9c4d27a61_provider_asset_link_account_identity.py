@@ -21,7 +21,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from lib.infra.legacy_compat import LEGACY_ASSET_IDENTITY_DOMAIN
+from app.utils.legacy_compat import LEGACY_ASSET_IDENTITY_DOMAIN
 
 revision: str = "e3b9c4d27a61"
 down_revision: str | Sequence[str] | None = "aefa137b10ad"

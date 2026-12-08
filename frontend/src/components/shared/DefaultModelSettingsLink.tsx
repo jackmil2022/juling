@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 
-import { settingsSectionPath } from "@/app-routes";
+import { settingsSectionPath } from "@/router/routes";
 import { buttonVariants } from "@/components/ui/button";
 
 /** 文本任务缺少默认模型时，各失败提示共用的设置入口。 */

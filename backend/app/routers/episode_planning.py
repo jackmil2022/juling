@@ -1,0 +1,208 @@
+"""分集候选预览、采纳、放弃及旧任务停止入口。AI 分集由 Claude Agent 执行。"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import asdict
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from app.services.episode.episode_replan import (
+    ReplanAdoptionResult,
+    ReplanConfirmationRequired,
+    ReplanError,
+    ReplanScope,
+    adopt_replan_candidate,
+    discard_replan_candidate,
+    render_replan_adoption_text,
+)
+from app.utils.api_errors import (
+    ApiError,
+    ConflictError,
+    NotFoundError,
+    UnprocessableError,
+)
+from app.utils.async_thread import run_sync_transaction
+from app.services.project.project_change_hints import project_change_source
+from app.services.project.project_manager import ProjectManager, get_project_manager
+
+from app.auth import CurrentUser
+from app.dependencies import require_project_migration_ok
+from app.i18n import Translator
+from app.routers.episode_management import episode_has_active_tasks
+from app.schemas.episode_planning import (
+    EpisodePlanningRequest,
+    EpisodeReplanRequest,
+    ReplanAdoptRequest,
+    ReplanContinueRequest,
+    ReplanDiscardRequest,
+)
+from app.services.project.episode_planning import (
+    PlanEpisodesRequest,
+    episode_planning_active,
+    start_episode_replan,
+    stop_episode_planning,
+)
+from app.services.tool_context import (
+    CallerContext,
+    ProjectScope,
+    Services,
+    ToolProblem,
+    ToolRequest,
+)
+from app.tools.envelope import json_value
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+#: 重新规划被拒的原因码 → 状态码；未列出的为 409。
+_REPLAN_STATUS: dict[str, int] = {
+    "episode_not_found": 404,
+    "candidate_not_found": 404,
+    "not_cut_episode": 422,
+    "whole_source_missing": 422,
+    "episode_not_placed": 422,
+    "ledger_invalid": 422,
+    "candidate_invalid": 422,
+    "candidate_empty": 422,
+}
+
+
+def _replan_http_error(code: str, _t: Translator) -> HTTPException:
+    return HTTPException(status_code=_REPLAN_STATUS.get(code, 409), detail=_t(f"episode_replan_{code}"))
+
+
+def _raise_problem(problem: ToolProblem, _t: Translator) -> None:
+    params = problem.params or {}
+    if problem.code == "generation_active_task_conflict":
+        raise ConflictError("episode_planning_task_active").with_diagnostic(params)
+    if problem.code == "episode_replan_refused" and isinstance(params.get("reason"), str):
+        raise _replan_http_error(params["reason"], _t)
+    reason = params.get("reason")
+    if problem.code == "operation_not_admitted" and isinstance(reason, str):
+        text = _t(f"operation_{reason}", where=_t("operation_project"))
+    else:
+        text = problem.detail
+    raise UnprocessableError("episode_planning_refused", reason=text).with_diagnostic(problem.detail)
+
+
+def _context(project_name: str, user_id: str) -> tuple[ProjectScope, CallerContext, Services]:
+    pm = get_project_manager()
+    return (
+        ProjectScope(project_name=project_name, data_root=pm.data_root),
+        CallerContext(user_id=user_id, source="webui"),
+        Services.defaults(pm),
+    )
+
+
+@router.post("/projects/{project_name}/episode-planning", include_in_schema=False)
+async def plan_episodes_to_end(project_name: str, req: EpisodePlanningRequest, user: CurrentUser, _t: Translator):
+    raise HTTPException(status_code=410, detail="分集规划已迁移至 Claude Agent")
+
+
+@router.post("/projects/{project_name}/episode-planning/stop")
+async def stop_planning(project_name: str, user: CurrentUser):
+    """停止分集规划：取消排队中的窗口；执行中的那一窗照常完成，已切出的集保留。"""
+    scope, caller, services = _context(project_name, user.id)
+    result = await stop_episode_planning(scope, caller, services)
+    return {"cancelled": result.cancelled, "running": result.running}
+
+
+@router.post("/projects/{project_name}/episode-replan", dependencies=[Depends(require_project_migration_ok)])
+async def start_replan(project_name: str, req: EpisodeReplanRequest, user: CurrentUser, _t: Translator):
+    """从某一集开始重新规划：逐窗生成一份候选，分集账本不动，返回首窗的生成批次。
+
+    ``dry_run`` 时返回 ``status=preview``：会被替换的切出集 ``replaced`` 与其中已开始制作的集 ``started``。
+    """
+    scope, caller, services = _context(project_name, user.id)
+    outcome = await start_episode_replan(
+        ToolRequest(PlanEpisodesRequest(instructions=req.instructions)),
+        scope,
+        caller,
+        services,
+        episode=req.episode,
+        dry_run=req.dry_run,
+    )
+    if outcome.problem is not None:
+        _raise_problem(outcome.problem, _t)
+    if isinstance(outcome.value, ReplanScope):
+        return {"status": "preview", **asdict(outcome.value)}
+    return {"batch": json_value(outcome.value)}
+
+
+@router.post("/projects/{project_name}/episode-replan/continue", dependencies=[Depends(require_project_migration_ok)])
+async def continue_replan(project_name: str, req: ReplanContinueRequest, user: CurrentUser, _t: Translator):
+    raise HTTPException(status_code=410, detail="请在 Claude Agent 中继续生成分集方案")
+
+
+async def _run_replan[T](name: str, user_id: str, _t: Translator, action: Callable[[ProjectManager], T]) -> T:
+    """候选生成进行中时拒绝；其余在线程里执行，``ReplanError`` 映射为对应状态码与文案。"""
+    scope, caller, services = _context(name, user_id)
+    if not await asyncio.to_thread(services.projects.project_exists, name):
+        raise NotFoundError("project_not_found", name=name)
+    if await episode_planning_active(scope, caller, services):
+        raise HTTPException(status_code=409, detail=_t("episode_replan_generating"))
+
+    def _sync() -> T:
+        with project_change_source("webui"):
+            return action(services.projects)
+
+    try:
+        return await run_sync_transaction(_sync)
+    except ReplanError as exc:
+        raise _replan_http_error(exc.code, _t) from exc
+    except (HTTPException, ApiError):
+        raise
+    except Exception as exc:
+        logger.exception("请求处理失败")
+        raise HTTPException(status_code=500, detail=_t("internal_server_error")) from exc
+
+
+@router.post("/projects/{project_name}/episode-replan/adopt", dependencies=[Depends(require_project_migration_ok)])
+async def adopt_replan(project_name: str, req: ReplanAdoptRequest, user: CurrentUser, _t: Translator) -> dict[str, Any]:
+    """采纳新的分集方案。
+
+    先不带 ``revision`` 调用，得到 ``status=confirmation_required`` 与服务端成文的 ``impact.text``（采纳的后果）和
+    ``impact.delete_text``（勾选「一并删除」时会丢失的内容）；确认后带上 ``impact.revision`` 重新提交。清单在两次调用
+    之间变了时再次返回确认，不采纳。
+    """
+    if req.revision is not None:
+        # 与手工切分同一道检查：要退下或移除的集有在途任务时拒绝，免得任务把产物写进被替换的集
+        preview = await _run_replan(
+            project_name,
+            user.id,
+            _t,
+            lambda manager: adopt_replan_candidate(manager.get_project_path(project_name), req.candidate_id),
+        )
+        if isinstance(preview, ReplanConfirmationRequired):
+            for episode in (*preview.impact.retired, *preview.impact.removed):
+                if await episode_has_active_tasks(project_name, episode):
+                    raise HTTPException(status_code=409, detail=_t("episode_replan_tasks_active"))
+
+    def _adopt(manager: ProjectManager) -> dict[str, Any]:
+        outcome = adopt_replan_candidate(
+            manager.get_project_path(project_name),
+            req.candidate_id,
+            revision=req.revision,
+            delete_retired=req.delete_retired,
+        )
+        if isinstance(outcome, ReplanAdoptionResult):
+            return {"status": "adopted", "episodes": outcome.episodes, "deleted": outcome.deleted}
+        impact = outcome.impact.to_dict()
+        texts = render_replan_adoption_text(impact, manager.load_project(project_name), _t)
+        return {"status": "confirmation_required", "impact": {**impact, **texts}}
+
+    return await _run_replan(project_name, user.id, _t, _adopt)
+
+
+@router.post("/projects/{project_name}/episode-replan/discard", dependencies=[Depends(require_project_migration_ok)])
+async def discard_replan(project_name: str, req: ReplanDiscardRequest, user: CurrentUser, _t: Translator):
+    """放弃新的分集方案：分集账本什么都不变。"""
+
+    def _discard(manager: ProjectManager) -> dict[str, Any]:
+        discard_replan_candidate(manager.get_project_path(project_name), req.candidate_id)
+        return {"status": "discarded"}
+
+    return await _run_replan(project_name, user.id, _t, _discard)

@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
-import { projectSettingsPath } from "@/app-routes";
+import { projectSettingsPath } from "@/router/routes";
 import { buttonVariants } from "@/components/ui/button";
 
 /**

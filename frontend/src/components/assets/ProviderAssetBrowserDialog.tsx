@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 
 import { API, ApiRequestError } from "@/api";
-import { settingsSectionPath } from "@/app-routes";
-import { providerAssetStatusLabelKey, siteLabelKey } from "@/components/pages/settings/asset-library/asset-library-labels";
+import { settingsSectionPath } from "@/router/routes";
+import { providerAssetStatusLabelKey, siteLabelKey } from "@/utils/asset-library-labels";
 import { RequestErrorNotice } from "@/components/shared/RequestErrorNotice";
 import { TruncatedText } from "@/components/shared/TruncatedText";
 import { Button } from "@/components/ui/button";
